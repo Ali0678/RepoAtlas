@@ -77,7 +77,7 @@ Teach in this phase: async Python, FastAPI dependency injection, SQLAlchemy 2 as
   Postgres (pgvector image), Redis, api, worker placeholder. `.env.example`.
   DoD: `docker compose up` brings up all services, api connects to both.
 - [x] **P2-S03 Database models and migrations**
-  Models for users, repos, analyses, files, symbols, edges. Alembic initial migration. Chunks table added in P3.
+  Models for users, repos, analyses, files, symbols, edges. Alembic initial migration.
   DoD: migration applies and rolls back cleanly, model tests pass.
 - [x] **P2-S04 GitHub OAuth and sessions**
   Login, callback, Redis session, httpOnly cookie, `/me`, logout, CSRF protection.
@@ -88,7 +88,7 @@ Teach in this phase: async Python, FastAPI dependency injection, SQLAlchemy 2 as
 - [x] **P2-S06 Worker: clone and scan**
   ARQ worker, safe shallow clone with limits, file walk, language detection, size filtering, temp dir cleanup.
   DoD: worker populates `files` for a small repo, limits enforced, temp dirs always cleaned.
-- [ ] **P2-S07 Parsing with tree-sitter**
+- [x] **P2-S07 Parsing with tree-sitter**
   Extract symbols and imports for Python and TypeScript/JavaScript.
   DoD: unit tests with fixture files cover functions, classes, methods, and import forms.
 - [ ] **P2-S08 Graph construction and metrics**
@@ -101,46 +101,15 @@ Teach in this phase: async Python, FastAPI dependency injection, SQLAlchemy 2 as
   `GET /analyses/{id}/graph` and file detail endpoint, size-aware, cacheable by SHA.
   DoD: response matches the frontend `RepoGraph` type.
 - [ ] **P2-S11 Connect frontend to API**
-  Generate TS types from OpenAPI, TanStack Query hooks, submit flow with live progress, replace mock source.
-  DoD: paste a real repo URL, watch progress, see the real graph.
+  Generate TS types from OpenAPI, TanStack Query hooks, submit flow with live progress, replace the mock graph source, and run the existing file-level impact traversal on the real graph. Remove mock chat and AI entry points from the release UI.
+  DoD: paste a real repo URL, watch progress, explore the real graph, and highlight a file's dependents.
 - [ ] **P2-S12 Hardening and CI**
   Rate limiting, concurrency caps, failure-path tests, GitHub Actions for web and api.
   DoD: CI green on both apps, failure modes from `ARCHITECTURE.md` section 13 each have a test or documented rationale.
 
-## Phase 3: AI layer (about 3 weeks)
+## Phase 3: Deferred AI integration
 
-Teach in this phase: embeddings, chunking strategy, hybrid search, RRF, prompt design for grounded answers, structured outputs, tool use, agents, evals, LLM cost and latency.
-
-- [ ] **P3-S01 Chunking and embeddings**
-  Chunk by symbol, choose embedding model (ADR-011), pgvector index, `chunks` migration, embedding stage in the worker.
-  DoD: chunks stored with vectors and `tsvector`, re-running the stage is idempotent.
-- [ ] **P3-S02 Hybrid retrieval**
-  Full-text plus vector plus RRF, as a service with a clean interface.
-  DoD: unit tests for RRF, a manual retrieval check on a known repo.
-- [ ] **P3-S03 Reranking (measured)**
-  Add a rerank step behind a flag. Keep it only if the eval shows a gain (decided after P3-S09).
-  DoD: flag works, comparison recorded in an ADR.
-- [ ] **P3-S04 Grounded Q&A endpoint**
-  Prompt with delimited context, streamed answer over SSE-over-POST, citation markers, server-side citation validation.
-  DoD: answers stream, invalid citations are dropped and logged, tests cover validation.
-- [ ] **P3-S05 Frontend citations**
-  Replace the mock chat with the real endpoint, citation chips highlight real nodes.
-  DoD: asking a real question highlights the cited files on the map.
-- [ ] **P3-S06 Summaries and overview**
-  Per-module and repo-level summaries generated with the smaller model, cached per analysis.
-  DoD: overview panel renders from cached summaries, regeneration only on new SHA.
-- [ ] **P3-S07 Agent tools and loop**
-  Read-only tools, bounded loop, logging of every tool call.
-  DoD: a multi-hop question is answered using tools, iteration cap enforced by a test.
-- [ ] **P3-S08 Impact analysis endpoint**
-  Reverse BFS endpoint, AI risk explanation, UI wired to real data.
-  DoD: results match a hand-checked fixture, UI shows depth rings and the explanation.
-- [ ] **P3-S09 Eval harness**
-  Dataset format, 3 pinned repos, 40 or more questions, metrics script, results table.
-  DoD: `python evals/run_eval.py` prints recall@k, citation precision, correctness, latency, cost, and stores an `eval_runs` row.
-- [ ] **P3-S10 LLM observability and cost**
-  Per-call usage logging, daily caps, answer cache, optional tracing tool.
-  DoD: cost per query visible, caps enforced by a test.
+P3-S01 through P3-S10 are out of scope for the current release. Proceed from Phase 2 to Phase 4. File-level impact analysis stays in P2-S11. See ADR-022.
 
 ## Phase 4: Polish and ship (about 2 weeks)
 
@@ -151,17 +120,17 @@ Teach in this phase: embeddings, chunking strategy, hybrid search, RRF, prompt d
   Bounded history fetch, churn per file, timeline data.
   DoD: churn mode works on real data.
 - [ ] **P4-S03 End-to-end tests**
-  Playwright flows: gallery view, submit repo, ask question, impact mode.
+  Playwright flows: gallery view, submit repo, explore the graph, impact mode.
   DoD: E2E suite in CI.
 - [ ] **P4-S04 Load test**
-  Locust or k6 against read and ask endpoints. Record requests per second and p95.
+  Locust or k6 against graph and status endpoints. Record requests per second and p95.
   DoD: numbers recorded in `PROGRESS.md` and README.
 - [ ] **P4-S05 Deployment**
-  Deploy web, api, worker, Postgres with pgvector, Redis. Verify provider support for pgvector before choosing.
+  Deploy web, api, worker, PostgreSQL, and Redis.
   DoD: public URL works end to end, secrets only in provider config.
 - [ ] **P4-S06 Gallery**
   Pre-analyze 5 to 8 famous repositories, public no-login gallery.
   DoD: gallery loads instantly for anonymous users.
 - [ ] **P4-S07 README and demo**
-  Architecture diagram (Mermaid), setup guide, eval table, load-test table, 60-second demo video, resume bullets with real numbers.
+  Architecture diagram (Mermaid), setup guide, load-test results, 60-second demo video, resume bullets with real numbers.
   DoD: a stranger can clone, run, and understand the project from the README.

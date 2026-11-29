@@ -5,9 +5,9 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 ## Current status
 
 - Phase: 2 (Backend and ingestion); Phase 1 complete, confirmed by Ali
-- Current step: P2-S07 (pending brief)
-- Last completed step: P2-S06
-- Last updated: 2026-11-22
+- Current step: P2-S08 (brief)
+- Last completed step: P2-S07
+- Last updated: 2026-11-29
 
 ## Environment facts
 
@@ -53,6 +53,7 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 | P2-S04 | Confirmed by 2026-11-20 | GitHub OAuth, Redis sessions, current-user endpoint, logout, and trusted-origin checks | 2fddb29 |
 | P2-S05 | Confirmed by 2026-11-20 | Public GitHub URL validation, default-branch SHA resolution, idempotent submission, ARQ enqueue, and status endpoint | 4efb4d4 |
 | P2-S06 | 2026-11-22 | ARQ worker fetches the pinned commit, scans eligible files, and saves the inventory with its checkpoint | b692aba |
+| P2-S07 | 2026-11-29 | Tree-sitter extracts symbols and import references, and the worker saves both at the parsed checkpoint | d48fd1a |
 
 ## Visual redesign (2026-11-09)
 
@@ -77,6 +78,8 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 - ADR-019 records browser-bound OAuth and Redis session handling.
 - ADR-020 records analysis submission and queue retries keyed by analysis ID.
 - ADR-021 records pinned Git fetches, tree scanning, and the transactional inventory checkpoint.
+- ADR-022 defers Phase 3 and focuses the release on repository exploration and file-level impact.
+- ADR-023 records the file import format and the transactional parsing checkpoint.
 
 ## P2-S04/P2-S05 verification (2026-11-20)
 
@@ -88,15 +91,20 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 - Ruff lint, formatting, strict mypy, and Compose configuration validation passed. All 39 API tests passed with disposable PostgreSQL and Redis, covering pinned fetches, limits, cleanup, failed jobs, and repeat deliveries.
 - A real `pallets/flask` submission at `49943b5a94413a530761350f04e896f76e8d620e` reached `running / scanned` and saved 83 file rows. The Dockerized worker exited with code 0 on shutdown. Ali confirmed verification on 2026-11-22 and completed the understanding check.
 
+## P2-S07 verification (2026-11-29)
+
+- All 59 API tests, Ruff, formatting, strict mypy, and Alembic schema checks passed. Migration 0002 also passed an upgrade and downgrade round trip with an existing inventory.
+- A live Flask analysis reached `parsed` with 83 files, 1,622 symbols, and saved imports. Resubmitting a simulated legacy `scanned` analysis preserved the analysis and file IDs while the original ARQ result was still retained. Ali confirmed verification.
+
 ## Next step
 
-- P2-S07 will use the pinned snapshot and file inventory to extract symbols and imports.
+- P2-S08 resolves saved imports to file edges and computes file metrics and clusters.
 
 ## Known issues and tech debt
 
 - Ali confirmed frontend verification and authorized closing S12/S13. Earlier build and installation blockers are historical; the WebGL import and esbuild permission fixes are implemented.
 - The saved Lighthouse report records 100/100 accessibility for `/explore` on 2026-11-09. The recorded desktop smoke-test demo is in `docs/artifacts/frontend-demo.webm`.
-- Existing architecture gaps outside S12/S13 remain: component-effect graph fetching (TanStack Query planned in P2-S11), timed layout stop without position caching, mock node citations must become validated chunk citations in P3.
+- Existing architecture gaps outside S12/S13 remain: component-effect graph fetching (TanStack Query planned in P2-S11), timed layout stop without position caching.
 
 
 ## Metrics log (real numbers for resume and README)
@@ -105,11 +113,7 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 |---|---|---|---|
 | Indexing: LOC per minute | | | |
 | Time to analyze 100k LOC | | | |
-| Q&A p50 / p95 latency | | | |
-| Retrieval recall@k | | | |
-| Citation precision | | | |
-| Answer correctness | | | |
-| Cost per query | | | |
+| Graph API p50 / p95 latency | | | |
 | Load test: RPS / p95 | | | |
 | Backend test coverage | | | |
 

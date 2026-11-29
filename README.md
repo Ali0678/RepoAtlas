@@ -1,5 +1,5 @@
 # RepoAtlas
 
-An interactive map of any codebase, with AI that answers questions about it and shows you where the answer lives.
+An interactive dependency map for public GitHub repositories. Explore files and imports, find complexity hotspots, and trace the impact of a change.
 
-> Full setup instructions, architecture diagram, eval results, and demo video will be added in Phase 4.
+> Full setup instructions, architecture diagram, performance results, and demo video will be added in Phase 4.

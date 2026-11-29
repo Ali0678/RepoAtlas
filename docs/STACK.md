@@ -33,7 +33,7 @@ Use the current stable version of each tool at install time. After installing, r
 | Validation and settings | Pydantic v2, pydantic-settings |
 | ORM | SQLAlchemy 2.x (async) with asyncpg |
 | Migrations | Alembic |
-| Database | PostgreSQL with pgvector extension |
+| Database | PostgreSQL |
 | Cache, queue broker, pub/sub, sessions | Redis |
 | Background jobs | ARQ |
 | Code parsing | tree-sitter (Python bindings) with Python and TypeScript/JavaScript grammars |
@@ -45,17 +45,6 @@ Use the current stable version of each tool at install time. After installing, r
 | Package manager | uv |
 | Load testing | Locust or k6 (decided in P4) |
 
-### AI layer
-
-| Concern | Choice |
-|---|---|
-| LLM provider | Anthropic Claude API via the official Python SDK |
-| Model IDs | Take from the official Anthropic docs at implementation time. Stronger model for Q&A and agent, smaller model for summaries. Record in an ADR. |
-| Embeddings | Decided in P3-S01 (ADR-011). Anthropic does not offer its own embedding model. Options: a local open-source model, Voyage AI, or another provider. Default: local open-source model for zero cost. |
-| Retrieval | Hybrid: Postgres full-text search (`tsvector`) + pgvector similarity, merged with Reciprocal Rank Fusion, then optional reranking |
-| Structured output | Tool use or JSON schema output with Pydantic validation |
-| Tracing | Structured logs first. Optional Langfuse (self-hosted) in P3-S10. |
-
 ### Infrastructure
 
 | Concern | Choice |
@@ -64,7 +53,7 @@ Use the current stable version of each tool at install time. After installing, r
 | CI | GitHub Actions: lint, types, tests, build |
 | Deploy: web | Vercel |
 | Deploy: api, worker | Render or Fly.io (decided in P4-S05) |
-| Deploy: database | A Postgres host that supports pgvector (verify at deploy time; Neon, Supabase, or Render Postgres) |
+| Deploy: database | Managed PostgreSQL, selected in P4-S05 |
 | Deploy: redis | Managed Redis free tier (verify at deploy time) |
 
 ## 2. Repository layout
@@ -86,7 +75,6 @@ repoatlas/
         components/          # shared UI components
         features/
           graph/             # sigma setup, layout worker, reducers
-          chat/              # Q&A panel, citation chips
           impact/            # impact analysis UI
           repo/              # submit repo, progress
         lib/                 # api client, utils
@@ -104,9 +92,6 @@ repoatlas/
         workers/             # ARQ tasks
       alembic/
       tests/
-  evals/
-    datasets/                # pinned repos, questions, gold answers
-    run_eval.py
   scripts/
 ```
 
@@ -133,7 +118,7 @@ repoatlas/
 - Database access only through sessions from a FastAPI dependency.
 
 ### Testing
-- Unit tests for pure logic (parsing, graph building, RRF, chunking).
+- Unit tests for pure logic (parsing, graph building, impact traversal).
 - Integration tests for API plus database using a test database.
 - Frontend: Vitest for logic and hooks, Playwright for key flows.
 - A step that adds logic is not done until its tests exist and pass.
@@ -146,8 +131,6 @@ REDIS_URL=
 GITHUB_CLIENT_ID=
 GITHUB_CLIENT_SECRET=
 SESSION_SECRET=
-ANTHROPIC_API_KEY=
-EMBEDDING_PROVIDER=
 WEB_ORIGIN=http://localhost:3000
 API_ORIGIN=http://localhost:8000
 ```
@@ -181,9 +164,11 @@ API_ORIGIN=http://localhost:8000
 | SQLAlchemy | 2.1.8 | P2-S03 |
 | Alembic | 1.20.1 | P2-S03 |
 | ARQ | 0.28.0 | P2-S05 |
-| tree-sitter | | |
-| anthropic SDK | | |
-| PostgreSQL / pgvector | | |
+| tree-sitter | 0.26.1 | P2-S07 |
+| tree-sitter-python | 0.25.0 | P2-S07 |
+| tree-sitter-javascript | 0.25.0 | P2-S07 |
+| tree-sitter-typescript | 0.23.2 | P2-S07 |
+| PostgreSQL | | |
 | Redis | | |
 
 Frontend test tooling update (2026-11-09): `playwright` is declared at ^1.62.1 and imports its bundled runner from `playwright/test`. Version 1.62.1 and runner APIs were checked against the available runtime source; project dependency installation and lockfile resolution remain pending. Vitest, jsdom, and Testing Library retain the declarations from the interrupted S13 work; their resolved versions must be recorded after installation. Lighthouse is invoked with `pnpm dlx lighthouse` for a local audit, not shipped in the app.

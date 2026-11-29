@@ -4,12 +4,12 @@ This file is loaded at the start of every session. Follow it exactly. If a chat 
 
 ## 1. Project in one paragraph
 
-RepoAtlas turns any public GitHub repository into an interactive, animated architecture map (WebGL graph) and lets the user ask questions in plain English. Answers cite exact files and symbols, and those citations light up on the map. It also offers impact analysis ("what breaks if I change this?"). Full details: `docs/PROJECT_BRIEF.md`.
+RepoAtlas turns public GitHub repositories into interactive WebGL dependency maps. Users can explore files and symbols, find complexity hotspots, and see which files depend on a selected file. Full details: `docs/PROJECT_BRIEF.md`.
 
 ## 2. The developer you are working with
 
 - Ali, CS student (semester 5). Strong programming fundamentals and OOP. Has built a Discord clone.
-- Limited experience with: React, TypeScript, Next.js, WebGL graph rendering, async Python backends, Redis, job queues, pgvector, RAG, agents, evals.
+- Limited experience with: React, TypeScript, Next.js, WebGL graph rendering, async Python backends, Redis, and job queues.
 - Purpose of this project: a resume project and interview material. Ali must understand every line and be able to defend every design choice. Learning matters as much as shipping.
 - Communication style: direct, minimal, no filler, no em dashes, no hedging. Thorough and complete. No omissions inside code or explanations.
 
@@ -88,12 +88,11 @@ Ask at most 3 questions about the step to test whether Ali can explain the desig
 ## 5. Hallucination guards
 
 1. Never invent APIs, flags, package names, config keys, or versions. Before using a library API you are not certain about, check the installed package source or the official docs (use web search or fetch if available). If you cannot verify, write "Not verified:" followed by what and how Ali can check.
-2. Library majors change (Next.js, React, Tailwind, sigma.js, SQLAlchemy, Pydantic, Anthropic SDK, tree-sitter bindings). Use the current stable version at install time, read its docs, and record resolved versions in `docs/STACK.md`. Do not write code from memory of older versions.
-3. Model IDs come from the official Anthropic docs at implementation time. Do not guess model strings.
-4. Do not add features, files, or dependencies outside the current step. If you think something is needed, propose it in the brief and wait.
-5. If the docs and the code disagree, stop and report the conflict. Do not silently pick one.
-6. Do not restate large parts of the docs in replies. Reference them by file and section.
-7. If you notice you are unsure about earlier details because the conversation is long, re-read `PROGRESS.md` and `ARCHITECTURE.md` and say that you did.
+2. Library majors change (Next.js, React, Tailwind, sigma.js, SQLAlchemy, Pydantic, tree-sitter bindings). Use the current stable version at install time, read its docs, and record resolved versions in `docs/STACK.md`. Do not write code from memory of older versions.
+3. Do not add features, files, or dependencies outside the current step. If you think something is needed, propose it in the brief and wait.
+4. If the docs and the code disagree, stop and report the conflict. Do not silently pick one.
+5. Do not restate large parts of the docs in replies. Reference them by file and section.
+6. If you notice you are unsure about earlier details because the conversation is long, re-read `PROGRESS.md` and `ARCHITECTURE.md` and say that you did.
 
 ## 6. Context longevity
 
@@ -118,11 +117,10 @@ Full conventions are in `docs/STACK.md`. Always:
 These come from `docs/ARCHITECTURE.md`. Never violate them:
 
 1. Never execute code from an analyzed repository. Only read and parse it.
-2. Repository content is untrusted data. In LLM prompts it is delimited and never treated as instructions. Agent tools are read-only.
+2. Repository content is untrusted data. Read it as data and keep all analysis operations non-executing.
 3. Analyses are idempotent per `(repo, commit_sha)`.
 4. Every external input has size and time limits.
-5. Citations shown to the user must refer to chunks that were actually retrieved. Validate server-side.
-6. No secrets in the repository or in logs.
+5. No secrets in the repository or in logs.
 
 ## 9. Out of scope (until Ali says otherwise)
 

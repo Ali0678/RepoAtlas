@@ -159,3 +159,17 @@ An analysis represents one public repository at an exact commit. The API resolve
 The ARQ worker reads the saved commit SHA and fetches that exact snapshot into a temporary bare Git directory. It streams tracked file metadata from the Git tree, skips unsupported and oversized entries, and cleans up the directory when the job exits. Scanning a bare tree avoids materializing symlinks and other entries from a checkout.
 
 The worker replaces the inventory and sets the `scanned` checkpoint in one PostgreSQL transaction. A retry can rebuild unfinished work. A repeat delivery after the commit sees the checkpoint and preserves the saved file IDs. The analysis remains `running` at this checkpoint so later pipeline stages can finish it.
+
+## ADR-022: Ship repository exploration before AI integration
+
+**Status** Accepted
+
+Ali reduced the release scope on 2026-11-28. Ship public GitHub ingestion, the interactive dependency graph, file and symbol search, file-level impact analysis, and the public gallery. Reuse the frontend's reverse dependency traversal on the real graph in P2-S11.
+
+Defer P3-S01 through P3-S10 and the AI-specific parts of ADR-005, ADR-008, ADR-009, ADR-011, and ADR-013. Keep SSE for ingestion progress and use standard PostgreSQL for deployment. P2-S11 removes the mock chat and its entry points from the release UI. Phase 4 tests and documentation focus on graph workflows and performance.
+
+## ADR-023: Store import references with the file inventory
+
+**Status** Accepted
+
+The parser stores symbols in `symbols` and unresolved import references in each file's `imports` JSONB array. The graph builder can read the inventory and its references together. The worker reads source blobs by object ID, writes parse results in batches, and commits them with the `parsed` checkpoint. A legacy `scanned` analysis uses a separate ARQ job key on resubmission so a retained scan result cannot block parsing.
