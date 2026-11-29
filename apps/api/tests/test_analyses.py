@@ -136,18 +136,42 @@ async def test_queue_failure_can_retry_with_same_job_id(
         assert call.kwargs == {"_job_id": job_id}
 
 
-async def test_complete_analysis_is_reused_without_enqueueing(
+async def test_scanned_analysis_enqueues_parse_with_a_new_job_id(
     application: FastAPI, queued_analysis: Analysis
 ) -> None:
-    queued_analysis.status = "complete"
-    queued_analysis.stage = "complete"
+    queued_analysis.status = "running"
+    queued_analysis.stage = "scanned"
     async with browser(application) as client:
         result = await client.post(
             ANALYSES_PATH, json={"repo_url": PUBLIC_URL}, headers=TRUSTED_ORIGIN
         )
 
-    assert result.status_code == 200
-    assert result.json()["status"] == "complete"
+    assert result.status_code == 202
+    assert result.json()["analysis_id"] == str(queued_analysis.id)
+    application.state.redis_client.enqueue_job.assert_awaited_once_with(
+        "analyze_repository", str(queued_analysis.id), _job_id=f"{queued_analysis.id}:parse"
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "stage", "response_code"),
+    [
+        ("complete", "complete", 200),
+        ("running", "parsed", 202),
+    ],
+)
+async def test_existing_analysis_is_reused_without_enqueueing(
+    application: FastAPI, queued_analysis: Analysis, status: str, stage: str, response_code: int
+) -> None:
+    queued_analysis.status = status
+    queued_analysis.stage = stage
+    async with browser(application) as client:
+        result = await client.post(
+            ANALYSES_PATH, json={"repo_url": PUBLIC_URL}, headers=TRUSTED_ORIGIN
+        )
+
+    assert result.status_code == response_code
+    assert result.json()["status"] == status
     application.state.redis_client.enqueue_job.assert_not_awaited()
 
 

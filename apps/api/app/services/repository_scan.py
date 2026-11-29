@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from app.core.limits import ANALYSIS_TIMEOUT_SECONDS, MAX_SOURCE_FILE_BYTES, MAX_SOURCE_FILES
+from app.services.github_repos import SHA_PATTERN
 from app.services.repository_clone import open_git
 
 LANGUAGE_BY_EXTENSION = {
@@ -29,6 +30,7 @@ class ScannedFile:
     path: str
     language: str
     size_bytes: int
+    object_id: str
 
 
 def _parse_tree_entry(entry: bytes, max_file_bytes: int) -> ScannedFile | None:
@@ -37,7 +39,7 @@ def _parse_tree_entry(entry: bytes, max_file_bytes: int) -> ScannedFile | None:
     if not separator or len(fields) != 4:
         raise RepositoryScanError("Git returned an invalid tree entry")
 
-    mode, object_type, _, size = fields
+    mode, object_type, object_id, size = fields
     if mode not in REGULAR_FILE_MODES or object_type != b"blob":
         return None
 
@@ -57,7 +59,10 @@ def _parse_tree_entry(entry: bytes, max_file_bytes: int) -> ScannedFile | None:
     size_bytes = int(size)
     if size_bytes > max_file_bytes:
         return None
-    return ScannedFile(path=path, language=language, size_bytes=size_bytes)
+    blob_id = object_id.decode("ascii", errors="replace")
+    if SHA_PATTERN.fullmatch(blob_id) is None:
+        raise RepositoryScanError("Git returned an invalid source object ID")
+    return ScannedFile(path=path, language=language, size_bytes=size_bytes, object_id=blob_id)
 
 
 async def scan_repository(

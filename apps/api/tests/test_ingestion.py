@@ -1,7 +1,8 @@
 import asyncio
 import os
 import subprocess
-from dataclasses import dataclass
+from contextlib import aclosing
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from random import Random
@@ -15,17 +16,21 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.limits import MAX_SOURCE_FILE_BYTES
-from app.db.models import Analysis, File, Repo
+from app.db.models import Analysis, File, Repo, Symbol
 from app.db.session import create_database_engine
 from app.services import repository_clone
+from app.services.repository_blobs import RepositoryBlobError, read_repository_blobs
 from app.services.repository_clone import RepositoryCloneError, clone_repository
-from app.services.repository_scan import RepositoryScanError, ScannedFile, scan_repository
+from app.services.repository_scan import RepositoryScanError, scan_repository
 from app.workers.main import analyze_repository
 
-EXPECTED_FILES = {
-    ScannedFile("src/main.py", "python", 8),
-    ScannedFile("src/view\tλ\n.TSX", "typescript", 1),
-    ScannedFile("script.mjs", "javascript", 0),
+SOURCE_FILES = {
+    "src/main.py": ("python", b"from . import helper\n\ndef load(): ...\n"),
+    "src/view\tλ\n.TSX": (
+        "typescript",
+        b'const broken = ;\nimport "./base";\nconst View = () => <main />;\n',
+    ),
+    "script.mjs": ("javascript", b""),
 }
 
 
@@ -59,9 +64,9 @@ def snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LocalSnapshot:
     root_sha = git(source, "rev-parse", "HEAD")
 
     (source / "src").mkdir()
-    (source / "src/main.py").write_bytes(b"print(1)")
-    (source / "src/view\tλ\n.TSX").write_bytes(b"x")
-    (source / "script.mjs").touch(mode=0o755)
+    for path, (_, content) in SOURCE_FILES.items():
+        (source / path).write_bytes(content)
+    (source / "script.mjs").chmod(0o755)
     (source / "README.md").write_text("Ignored extension")
     (source / "oversized.py").write_bytes(b"x" * (MAX_SOURCE_FILE_BYTES + 1))
     (source / "link.py").symlink_to("src/main.py")
@@ -98,12 +103,24 @@ async def test_fetch_and_scan_pinned_snapshot(snapshot: LocalSnapshot) -> None:
         assert git(directory, "rev-parse", "FETCH_HEAD") == snapshot.pinned_sha
         assert git(directory, "rev-parse", "--is-shallow-repository") == "true"
         assert git(directory, "rev-parse", "--is-bare-repository") == "true"
-        assert set(await scan_repository(directory, max_files=3)) == EXPECTED_FILES
+        files = await scan_repository(directory, max_files=3)
+        async with aclosing(read_repository_blobs(directory, files)) as blobs:
+            actual = {file.path: (file.language, content) async for file, content in blobs}
+        assert actual == SOURCE_FILES
 
         with pytest.raises(RepositoryScanError, match="more than 2 source files"):
             await scan_repository(directory, max_files=2)
 
     assert not list(snapshot.work_directory.iterdir())
+
+
+async def test_blob_reader_rejects_a_size_mismatch(snapshot: LocalSnapshot) -> None:
+    async with clone_repository(snapshot.url, snapshot.pinned_sha) as directory:
+        file = (await scan_repository(directory))[0]
+        wrong_size = replace(file, size_bytes=file.size_bytes + 1)
+        async with aclosing(read_repository_blobs(directory, [wrong_size])) as blobs:
+            with pytest.raises(RepositoryBlobError, match="unexpected source blob metadata"):
+                await anext(blobs)
 
 
 async def test_cleanup_after_scan_failure(snapshot: LocalSnapshot) -> None:
@@ -135,7 +152,9 @@ async def test_cleanup_after_clone_timeout(
     assert not list(snapshot.work_directory.iterdir())
 
 
-async def test_arq_saves_inventory_and_handles_retries(snapshot: LocalSnapshot) -> None:
+async def test_arq_resumes_scanned_analysis_and_saves_parse_results(
+    snapshot: LocalSnapshot,
+) -> None:
     database_url = os.environ.get("REPOATLAS_TEST_DATABASE_URL")
     redis_url = os.environ.get("REPOATLAS_TEST_REDIS_URL")
     if not database_url or not redis_url:
@@ -151,13 +170,23 @@ async def test_arq_saves_inventory_and_handles_retries(snapshot: LocalSnapshot) 
             session.add(repo)
             await session.flush()
             resumed = Analysis(
-                repo_id=repo.id, commit_sha=snapshot.pinned_sha, status="running", stage="scanning"
+                repo_id=repo.id, commit_sha=snapshot.pinned_sha, status="running", stage="scanned"
             )
             missing = Analysis(repo_id=repo.id, commit_sha="0" * 40)
             session.add_all([resumed, missing])
             await session.flush()
             session.add(
                 File(analysis_id=resumed.id, path="stale.py", language="python", size_bytes=1)
+            )
+            existing_id = uuid4()
+            session.add(
+                File(
+                    id=existing_id,
+                    analysis_id=resumed.id,
+                    path="src/main.py",
+                    language="python",
+                    size_bytes=len(SOURCE_FILES["src/main.py"][1]),
+                )
             )
 
         consumer = Worker(
@@ -183,27 +212,48 @@ async def test_arq_saves_inventory_and_handles_retries(snapshot: LocalSnapshot) 
 
         assert (consumer.jobs_complete, consumer.jobs_failed) == (1, 1)
         async with sessions() as session:
-            scanned = await session.get(Analysis, resumed.id)
+            parsed = await session.get(Analysis, resumed.id)
             failed = await session.get(Analysis, missing.id)
-            assert scanned is not None
-            assert (scanned.status, scanned.stage, scanned.stats) == (
+            assert parsed is not None
+            assert (parsed.status, parsed.stage, parsed.stats) == (
                 "running",
-                "scanned",
-                {"total_files": len(EXPECTED_FILES)},
+                "parsed",
+                {
+                    "total_files": len(SOURCE_FILES),
+                    "total_symbols": 2,
+                    "files_with_syntax_errors": 1,
+                },
             )
             assert failed is not None
             assert failed.status == failed.stage == "failed"
             assert failed.error == "Could not fetch the requested GitHub commit"
             assert failed.completed_at is not None
             files = list(await session.scalars(select(File).where(File.analysis_id == resumed.id)))
-            assert {ScannedFile(file.path, file.language, file.size_bytes) for file in files} == (
-                EXPECTED_FILES
-            )
+            assert {file.path: (file.language, file.size_bytes) for file in files} == {
+                path: (language, len(content)) for path, (language, content) in SOURCE_FILES.items()
+            }
+            by_path = {file.path: file for file in files}
+            assert by_path["src/main.py"].id == existing_id
+            assert by_path["src/main.py"].imports == [
+                {"module": ".", "kind": "from", "line": 1, "names": ["helper"]}
+            ]
+            assert by_path["src/view\tλ\n.TSX"].imports == [
+                {"module": "./base", "kind": "import", "line": 2, "names": []}
+            ]
+            assert by_path["script.mjs"].imports == []
+            symbol_query = select(Symbol).where(Symbol.file_id.in_([file.id for file in files]))
+            symbols = list(await session.scalars(symbol_query))
+            assert {(symbol.name, symbol.kind, symbol.start_line) for symbol in symbols} == {
+                ("load", "function", 3),
+                ("View", "function", 3),
+            }
 
         await analyze_repository({"session_factory": sessions, "job_try": 2}, str(resumed.id))
         async with sessions() as session:
             ids = await session.scalars(select(File.id).where(File.analysis_id == resumed.id))
             assert set(ids) == {file.id for file in files}
+            repeated = await session.scalars(symbol_query)
+            assert {symbol.id for symbol in repeated} == {symbol.id for symbol in symbols}
         assert not list(snapshot.work_directory.iterdir())
     finally:
         try:

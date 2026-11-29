@@ -41,12 +41,15 @@ async def submit_analysis(
         raise HTTPException(status_code=error.status_code, detail=str(error)) from error
 
     analysis = await create_or_get_analysis(session, repository, user.id)
-    if analysis.status == "queued":
+    resume_scan = analysis.status == "running" and analysis.stage == "scanned"
+    if analysis.status == "queued" or resume_scan:
         queue: ArqRedis = request.app.state.redis_client
         analysis_id = str(analysis.id)
+        # A previous scan-only job can still have an ARQ result under the original ID.
+        job_id = f"{analysis_id}:parse" if resume_scan else analysis_id
         try:
             async with asyncio.timeout(5):
-                await queue.enqueue_job("analyze_repository", analysis_id, _job_id=analysis_id)
+                await queue.enqueue_job("analyze_repository", analysis_id, _job_id=job_id)
         except (RedisError, TimeoutError) as error:
             raise HTTPException(
                 status_code=503, detail="Analysis queue is unavailable. Try again."

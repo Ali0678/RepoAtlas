@@ -1,27 +1,35 @@
 import asyncio
+from contextlib import aclosing
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import UUID
 
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.limits import ANALYSIS_TIMEOUT_SECONDS
-from app.db.models import Analysis, File, Repo
+from app.db.models import Analysis, File, Repo, Symbol
+from app.services.parsing.javascript import parse_javascript
+from app.services.parsing.python import parse_python
+from app.services.repository_blobs import RepositoryBlobError, read_repository_blobs
 from app.services.repository_clone import RepositoryCloneError, clone_repository
-from app.services.repository_scan import RepositoryScanError, scan_repository
+from app.services.repository_scan import RepositoryScanError, ScannedFile, scan_repository
+
+PARSE_BATCH_FILES = 16
 
 
 class RepositoryIngestionError(Exception):
     pass
 
 
-async def _lock_unscanned_analysis(session: AsyncSession, analysis_id: UUID) -> Analysis | None:
+async def _lock_unparsed_analysis(session: AsyncSession, analysis_id: UUID) -> Analysis | None:
     return await session.scalar(
         select(Analysis)
         .where(
             Analysis.id == analysis_id,
             Analysis.status.in_(("queued", "running")),
-            Analysis.stage.in_(("queued", "cloning", "scanning")),
+            Analysis.stage.in_(("queued", "cloning", "scanning", "scanned", "parsing")),
         )
         .with_for_update()
     )
@@ -31,7 +39,7 @@ async def fail_ingestion(
     sessions: async_sessionmaker[AsyncSession], analysis_id: UUID, message: str
 ) -> None:
     async with sessions.begin() as session:
-        analysis = await _lock_unscanned_analysis(session, analysis_id)
+        analysis = await _lock_unparsed_analysis(session, analysis_id)
         if analysis is not None:
             analysis.status = "failed"
             analysis.stage = "failed"
@@ -39,9 +47,114 @@ async def fail_ingestion(
             analysis.completed_at = datetime.now(UTC)
 
 
-async def _scan_and_save(sessions: async_sessionmaker[AsyncSession], analysis_id: UUID) -> None:
+async def _sync_inventory(
+    session: AsyncSession, analysis_id: UUID, files: list[ScannedFile]
+) -> dict[str, UUID]:
+    existing = await session.execute(
+        select(File.path, File.id).where(File.analysis_id == analysis_id)
+    )
+    current_paths = {file.path for file in files}
+    stale_ids = [file_id for path, file_id in existing if path not in current_paths]
+    if stale_ids:
+        await session.execute(delete(File).where(File.id.in_(stale_ids)))
+    if not files:
+        return {}
+
+    insert_file = postgres_insert(File)
+    statement = insert_file.on_conflict_do_update(
+        constraint="uq_files_analysis_path",
+        set_={
+            "language": insert_file.excluded.language,
+            "size_bytes": insert_file.excluded.size_bytes,
+        },
+    ).returning(File.path, File.id)
+    result = await session.execute(
+        statement,
+        [
+            {
+                "analysis_id": analysis_id,
+                "path": file.path,
+                "language": file.language,
+                "size_bytes": file.size_bytes,
+            }
+            for file in files
+        ],
+    )
+    return {path: file_id for path, file_id in result}
+
+
+async def _write_parse_batch(
+    session: AsyncSession,
+    file_updates: list[dict[str, object]],
+    symbols: list[dict[str, object]],
+) -> None:
+    if file_updates:
+        await session.execute(update(File), file_updates)
+    if symbols:
+        await session.execute(insert(Symbol), symbols)
+
+
+async def _parse_and_save(
+    sessions: async_sessionmaker[AsyncSession],
+    analysis_id: UUID,
+    directory: Path,
+    files: list[ScannedFile],
+) -> None:
+    # Keep the parsed checkpoint, inventory, and metadata in the same transaction.
     async with sessions.begin() as session:
-        analysis = await _lock_unscanned_analysis(session, analysis_id)
+        analysis = await _lock_unparsed_analysis(session, analysis_id)
+        if analysis is None:
+            return
+        file_ids = await _sync_inventory(session, analysis_id, files)
+        await session.execute(
+            delete(Symbol).where(
+                Symbol.file_id.in_(select(File.id).where(File.analysis_id == analysis_id))
+            )
+        )
+
+        file_updates: list[dict[str, object]] = []
+        symbols: list[dict[str, object]] = []
+        symbol_count = syntax_error_count = 0
+        async with aclosing(read_repository_blobs(directory, files)) as blobs:
+            async for file, source in blobs:
+                if file.language == "python":
+                    result = await asyncio.to_thread(parse_python, file.path, source)
+                else:
+                    result = await asyncio.to_thread(
+                        parse_javascript, file.path, file.language, source
+                    )
+                file_id = file_ids[file.path]
+                file_updates.append({"id": file_id, "imports": result.imports})
+                symbols.extend(
+                    {
+                        "file_id": file_id,
+                        "name": symbol.name,
+                        "kind": symbol.kind,
+                        "start_line": symbol.start_line,
+                        "end_line": symbol.end_line,
+                        "signature": symbol.signature,
+                    }
+                    for symbol in result.symbols
+                )
+                symbol_count += len(result.symbols)
+                syntax_error_count += int(result.has_syntax_errors)
+                if len(file_updates) == PARSE_BATCH_FILES:
+                    await _write_parse_batch(session, file_updates, symbols)
+                    file_updates.clear()
+                    symbols.clear()
+        await _write_parse_batch(session, file_updates, symbols)
+        analysis.stats = {
+            **analysis.stats,
+            "total_files": len(files),
+            "total_symbols": symbol_count,
+            "files_with_syntax_errors": syntax_error_count,
+        }
+        analysis.stage = "parsed"
+
+
+async def _scan_and_parse(sessions: async_sessionmaker[AsyncSession], analysis_id: UUID) -> None:
+    async with sessions.begin() as session:
+        analysis = await _lock_unparsed_analysis(session, analysis_id)
         if analysis is None:
             return
         repo = await session.get(Repo, analysis.repo_id)
@@ -55,40 +168,30 @@ async def _scan_and_save(sessions: async_sessionmaker[AsyncSession], analysis_id
     # Commit stage changes before Git I/O so we don't hold database locks during the fetch.
     async with clone_repository(repo_url, commit_sha) as directory:
         async with sessions.begin() as session:
-            analysis = await _lock_unscanned_analysis(session, analysis_id)
+            analysis = await _lock_unparsed_analysis(session, analysis_id)
             if analysis is None:
                 return
             analysis.stage = "scanning"
         files = await scan_repository(directory)
 
-    async with sessions.begin() as session:
-        analysis = await _lock_unscanned_analysis(session, analysis_id)
-        if analysis is None:
-            return
-        await session.execute(delete(File).where(File.analysis_id == analysis_id))
-        if files:
-            await session.execute(
-                insert(File),
-                [
-                    {
-                        "analysis_id": analysis_id,
-                        "path": file.path,
-                        "language": file.language,
-                        "size_bytes": file.size_bytes,
-                    }
-                    for file in files
-                ],
-            )
-        # The inventory and its checkpoint must commit together.
-        analysis.stats = {**analysis.stats, "total_files": len(files)}
-        analysis.stage = "scanned"
+        async with sessions.begin() as session:
+            analysis = await _lock_unparsed_analysis(session, analysis_id)
+            if analysis is None:
+                return
+            analysis.stage = "parsing"
+        await _parse_and_save(sessions, analysis_id, directory, files)
 
 
 async def ingest_repository(sessions: async_sessionmaker[AsyncSession], analysis_id: UUID) -> None:
     try:
         async with asyncio.timeout(ANALYSIS_TIMEOUT_SECONDS):
-            await _scan_and_save(sessions, analysis_id)
-    except (RepositoryCloneError, RepositoryScanError, RepositoryIngestionError) as error:
+            await _scan_and_parse(sessions, analysis_id)
+    except (
+        RepositoryCloneError,
+        RepositoryScanError,
+        RepositoryBlobError,
+        RepositoryIngestionError,
+    ) as error:
         message = str(error)
     except TimeoutError:
         message = "Repository analysis timed out"

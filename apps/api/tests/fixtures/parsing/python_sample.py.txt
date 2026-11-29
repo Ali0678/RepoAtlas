@@ -1,0 +1,26 @@
+from __future__ import annotations
+import os, pkg . tools as tools
+from . import util as helper
+from ..workers import (
+    start,
+    stop as cancel,
+)
+from pkg import *
+
+
+class Worker:
+    if True:
+        @staticmethod
+        async def run(item: str) -> str:
+            import time
+
+            def prefix(text: str) -> str:
+                return ":" + text
+
+            return prefix(item)
+
+
+def greet(
+    name: str = ":",
+) -> str:
+    return name

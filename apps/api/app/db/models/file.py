@@ -1,6 +1,7 @@
 from uuid import UUID
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Text, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Text, UniqueConstraint, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, Identified
@@ -22,3 +23,6 @@ class File(Identified, Base):
     churn: Mapped[int | None]
     cluster: Mapped[str | None]
     size_bytes: Mapped[int] = mapped_column(BigInteger)
+    imports: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb")
+    )

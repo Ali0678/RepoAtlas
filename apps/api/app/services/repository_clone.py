@@ -50,6 +50,7 @@ async def open_git(
     *arguments: str,
     file_limit: int = MAX_CLONE_BYTES,
     merge_diagnostics: bool = False,
+    pipe_input: bool = False,
 ) -> AsyncIterator[tuple[asyncio.subprocess.Process, asyncio.StreamReader]]:
     process = await asyncio.create_subprocess_exec(
         sys.executable,
@@ -67,7 +68,7 @@ async def open_git(
         *arguments,
         cwd=directory,
         env=GIT_ENVIRONMENT,
-        stdin=asyncio.subprocess.DEVNULL,
+        stdin=asyncio.subprocess.PIPE if pipe_input else asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT if merge_diagnostics else asyncio.subprocess.DEVNULL,
         start_new_session=True,
