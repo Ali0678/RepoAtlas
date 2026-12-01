@@ -173,3 +173,11 @@ Defer P3-S01 through P3-S10 and the AI-specific parts of ADR-005, ADR-008, ADR-0
 **Status** Accepted
 
 The parser stores symbols in `symbols` and unresolved import references in each file's `imports` JSONB array. The graph builder can read the inventory and its references together. The worker reads source blobs by object ID, writes parse results in batches, and commits them with the `parsed` checkpoint. A legacy `scanned` analysis uses a separate ARQ job key on resubmission so a retained scan result cannot block parsing.
+
+## ADR-024: Resolve imports within the snapshot and commit the finished graph atomically
+
+**Status** Accepted
+
+Resolve Python imports against conventional repository roots and JavaScript and TypeScript relative imports against the pinned file inventory. Count references that cannot be resolved and combine repeated references between the same file pair into one weighted edge. Group files by top-level directory, with `/` for root files. Tree-sitter counts nonblank code lines and estimates file complexity as one plus the number of decision points for files with code.
+
+Save files, symbols, edges, and the `complete` status in one PostgreSQL transaction. A repeat job for a completed analysis leaves the saved graph intact. Resubmitting a legacy `parsed` analysis uses a `:graph` ARQ job suffix and rereads the pinned snapshot to fill the metrics while preserving file IDs.

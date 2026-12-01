@@ -91,7 +91,7 @@ Teach in this phase: async Python, FastAPI dependency injection, SQLAlchemy 2 as
 - [x] **P2-S07 Parsing with tree-sitter**
   Extract symbols and imports for Python and TypeScript/JavaScript.
   DoD: unit tests with fixture files cover functions, classes, methods, and import forms.
-- [ ] **P2-S08 Graph construction and metrics**
+- [x] **P2-S08 Graph construction and metrics**
   Resolve imports to file edges, compute LOC and complexity, assign clusters by top-level directory.
   DoD: `edges` populated and correct on a fixture repo, unresolved imports counted not crashed on.
 - [ ] **P2-S09 Progress streaming**

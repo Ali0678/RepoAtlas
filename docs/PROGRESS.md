@@ -5,9 +5,9 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 ## Current status
 
 - Phase: 2 (Backend and ingestion); Phase 1 complete, confirmed by Ali
-- Current step: P2-S08 (brief)
-- Last completed step: P2-S07
-- Last updated: 2026-11-29
+- Current step: P2-S09 (brief pending)
+- Last completed step: P2-S08
+- Last updated: 2026-12-01
 
 ## Environment facts
 
@@ -23,7 +23,7 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 
 ## Working preferences
 
-- The assistant may edit files directly and shows the changes in chat with file or diff links. Each step has exactly four implementation chunks with simple explanations.
+- The assistant may edit files directly and shows the changes in chat as regular code blocks with file links. Each step has exactly four implementation chunks with simple explanations.
 - Record verification results from checks that ran or from Ali’s confirmation.
 - Each step ends with a "Version control" section that records the commit and push to GitHub before the next step starts.
 
@@ -54,6 +54,7 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 | P2-S05 | Confirmed by 2026-11-20 | Public GitHub URL validation, default-branch SHA resolution, idempotent submission, ARQ enqueue, and status endpoint | 4efb4d4 |
 | P2-S06 | 2026-11-22 | ARQ worker fetches the pinned commit, scans eligible files, and saves the inventory with its checkpoint | b692aba |
 | P2-S07 | 2026-11-29 | Tree-sitter extracts symbols and import references, and the worker saves both at the parsed checkpoint | d48fd1a |
+| P2-S08 | 2026-12-01 | Worker saves weighted import edges, file metrics, and directory clusters before completing the analysis | 1360d81 |
 
 ## Visual redesign (2026-11-09)
 
@@ -80,6 +81,7 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 - ADR-021 records pinned Git fetches, tree scanning, and the transactional inventory checkpoint.
 - ADR-022 defers Phase 3 and focuses the release on repository exploration and file-level impact.
 - ADR-023 records the file import format and the transactional parsing checkpoint.
+- ADR-024 records snapshot-based import resolution and atomic graph completion.
 
 ## P2-S04/P2-S05 verification (2026-11-20)
 
@@ -96,9 +98,14 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 - All 59 API tests, Ruff, formatting, strict mypy, and Alembic schema checks passed. Migration 0002 also passed an upgrade and downgrade round trip with an existing inventory.
 - A live Flask analysis reached `parsed` with 83 files, 1,622 symbols, and saved imports. Resubmitting a simulated legacy `scanned` analysis preserved the analysis and file IDs while the original ARQ result was still retained. Ali confirmed verification.
 
+## P2-S08 verification (2026-12-01)
+
+- All 126 API tests passed with disposable PostgreSQL and Redis. Ruff, formatting, strict mypy, and Alembic upgrade passed. Ali confirmed verification and completed the understanding check.
+- The Flask snapshot reached `complete` with 83 files, 176 edges, 376 unresolved import references, and 13,337 lines of code. Resubmitting a simulated legacy `parsed` analysis restored the same graph and preserved the file IDs while the original ARQ result was still in Redis.
+
 ## Next step
 
-- P2-S08 resolves saved imports to file edges and computes file metrics and clusters.
+- P2-S09 streams analysis progress from the worker through Redis to an SSE endpoint.
 
 ## Known issues and tech debt
 
