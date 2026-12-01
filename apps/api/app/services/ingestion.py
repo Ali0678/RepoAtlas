@@ -1,6 +1,7 @@
 import asyncio
 from contextlib import aclosing
 from datetime import UTC, datetime
+from itertools import batched
 from pathlib import Path
 from uuid import UUID
 
@@ -9,7 +10,8 @@ from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.limits import ANALYSIS_TIMEOUT_SECONDS
-from app.db.models import Analysis, File, Repo, Symbol
+from app.db.models import Analysis, Edge, File, Repo, Symbol
+from app.services.graph.builder import DependencyGraph, GraphFile, build_dependency_graph
 from app.services.parsing.javascript import parse_javascript
 from app.services.parsing.python import parse_python
 from app.services.repository_blobs import RepositoryBlobError, read_repository_blobs
@@ -17,19 +19,20 @@ from app.services.repository_clone import RepositoryCloneError, clone_repository
 from app.services.repository_scan import RepositoryScanError, ScannedFile, scan_repository
 
 PARSE_BATCH_FILES = 16
+EDGE_BATCH_SIZE = 1_000
 
 
 class RepositoryIngestionError(Exception):
     pass
 
 
-async def _lock_unparsed_analysis(session: AsyncSession, analysis_id: UUID) -> Analysis | None:
+async def _lock_pending_analysis(session: AsyncSession, analysis_id: UUID) -> Analysis | None:
     return await session.scalar(
         select(Analysis)
         .where(
             Analysis.id == analysis_id,
             Analysis.status.in_(("queued", "running")),
-            Analysis.stage.in_(("queued", "cloning", "scanning", "scanned", "parsing")),
+            Analysis.stage.in_(("queued", "cloning", "scanning", "scanned", "parsing", "parsed")),
         )
         .with_for_update()
     )
@@ -39,7 +42,7 @@ async def fail_ingestion(
     sessions: async_sessionmaker[AsyncSession], analysis_id: UUID, message: str
 ) -> None:
     async with sessions.begin() as session:
-        analysis = await _lock_unparsed_analysis(session, analysis_id)
+        analysis = await _lock_pending_analysis(session, analysis_id)
         if analysis is not None:
             analysis.status = "failed"
             analysis.stage = "failed"
@@ -94,15 +97,42 @@ async def _write_parse_batch(
         await session.execute(insert(Symbol), symbols)
 
 
-async def _parse_and_save(
+async def _write_graph(
+    session: AsyncSession, analysis_id: UUID, file_ids: dict[str, UUID], graph: DependencyGraph
+) -> None:
+    if graph.clusters:
+        await session.execute(
+            update(File),
+            [
+                {"id": file_ids[path], "cluster": cluster}
+                for path, cluster in graph.clusters.items()
+            ],
+        )
+    await session.execute(delete(Edge).where(Edge.analysis_id == analysis_id))
+    for edges in batched(graph.edges, EDGE_BATCH_SIZE):
+        await session.execute(
+            insert(Edge),
+            [
+                {
+                    "analysis_id": analysis_id,
+                    "source_file_id": file_ids[edge.source_path],
+                    "target_file_id": file_ids[edge.target_path],
+                    "weight": edge.weight,
+                }
+                for edge in edges
+            ],
+        )
+
+
+async def _parse_and_link(
     sessions: async_sessionmaker[AsyncSession],
     analysis_id: UUID,
     directory: Path,
     files: list[ScannedFile],
 ) -> None:
-    # Keep the parsed checkpoint, inventory, and metadata in the same transaction.
+    # Commit the graph and the completed status together.
     async with sessions.begin() as session:
-        analysis = await _lock_unparsed_analysis(session, analysis_id)
+        analysis = await _lock_pending_analysis(session, analysis_id)
         if analysis is None:
             return
         file_ids = await _sync_inventory(session, analysis_id, files)
@@ -114,7 +144,8 @@ async def _parse_and_save(
 
         file_updates: list[dict[str, object]] = []
         symbols: list[dict[str, object]] = []
-        symbol_count = syntax_error_count = 0
+        graph_files: list[GraphFile] = []
+        symbol_count = syntax_error_count = total_loc = 0
         async with aclosing(read_repository_blobs(directory, files)) as blobs:
             async for file, source in blobs:
                 if file.language == "python":
@@ -124,7 +155,15 @@ async def _parse_and_save(
                         parse_javascript, file.path, file.language, source
                     )
                 file_id = file_ids[file.path]
-                file_updates.append({"id": file_id, "imports": result.imports})
+                file_updates.append(
+                    {
+                        "id": file_id,
+                        "imports": result.imports,
+                        "loc": result.metrics.loc,
+                        "complexity": result.metrics.complexity,
+                    }
+                )
+                graph_files.append(GraphFile(file.path, file.language, result.imports))
                 symbols.extend(
                     {
                         "file_id": file_id,
@@ -138,23 +177,31 @@ async def _parse_and_save(
                 )
                 symbol_count += len(result.symbols)
                 syntax_error_count += int(result.has_syntax_errors)
+                total_loc += result.metrics.loc
                 if len(file_updates) == PARSE_BATCH_FILES:
                     await _write_parse_batch(session, file_updates, symbols)
                     file_updates.clear()
                     symbols.clear()
         await _write_parse_batch(session, file_updates, symbols)
+        graph = await asyncio.to_thread(build_dependency_graph, graph_files)
+        await _write_graph(session, analysis_id, file_ids, graph)
         analysis.stats = {
             **analysis.stats,
             "total_files": len(files),
             "total_symbols": symbol_count,
             "files_with_syntax_errors": syntax_error_count,
+            "total_loc": total_loc,
+            "total_edges": len(graph.edges),
+            "unresolved_imports": graph.unresolved_imports,
         }
-        analysis.stage = "parsed"
+        analysis.status = "complete"
+        analysis.stage = "complete"
+        analysis.completed_at = datetime.now(UTC)
 
 
-async def _scan_and_parse(sessions: async_sessionmaker[AsyncSession], analysis_id: UUID) -> None:
+async def _analyze_snapshot(sessions: async_sessionmaker[AsyncSession], analysis_id: UUID) -> None:
     async with sessions.begin() as session:
-        analysis = await _lock_unparsed_analysis(session, analysis_id)
+        analysis = await _lock_pending_analysis(session, analysis_id)
         if analysis is None:
             return
         repo = await session.get(Repo, analysis.repo_id)
@@ -168,24 +215,24 @@ async def _scan_and_parse(sessions: async_sessionmaker[AsyncSession], analysis_i
     # Commit stage changes before Git I/O so we don't hold database locks during the fetch.
     async with clone_repository(repo_url, commit_sha) as directory:
         async with sessions.begin() as session:
-            analysis = await _lock_unparsed_analysis(session, analysis_id)
+            analysis = await _lock_pending_analysis(session, analysis_id)
             if analysis is None:
                 return
             analysis.stage = "scanning"
         files = await scan_repository(directory)
 
         async with sessions.begin() as session:
-            analysis = await _lock_unparsed_analysis(session, analysis_id)
+            analysis = await _lock_pending_analysis(session, analysis_id)
             if analysis is None:
                 return
             analysis.stage = "parsing"
-        await _parse_and_save(sessions, analysis_id, directory, files)
+        await _parse_and_link(sessions, analysis_id, directory, files)
 
 
 async def ingest_repository(sessions: async_sessionmaker[AsyncSession], analysis_id: UUID) -> None:
     try:
         async with asyncio.timeout(ANALYSIS_TIMEOUT_SECONDS):
-            await _scan_and_parse(sessions, analysis_id)
+            await _analyze_snapshot(sessions, analysis_id)
     except (
         RepositoryCloneError,
         RepositoryScanError,

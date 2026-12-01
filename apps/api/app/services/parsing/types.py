@@ -22,7 +22,14 @@ class ParsedSymbol:
 
 
 @dataclass(frozen=True, slots=True)
+class FileMetrics:
+    loc: int = 0
+    complexity: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class ParsedFile:
     symbols: list[ParsedSymbol]
     imports: list[ImportReference]
     has_syntax_errors: bool
+    metrics: FileMetrics = FileMetrics()

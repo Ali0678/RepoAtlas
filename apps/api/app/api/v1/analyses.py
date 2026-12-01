@@ -41,12 +41,14 @@ async def submit_analysis(
         raise HTTPException(status_code=error.status_code, detail=str(error)) from error
 
     analysis = await create_or_get_analysis(session, repository, user.id)
-    resume_scan = analysis.status == "running" and analysis.stage == "scanned"
-    if analysis.status == "queued" or resume_scan:
+    resume_job = None
+    if analysis.status == "running":
+        resume_job = {"scanned": "parse", "parsed": "graph"}.get(analysis.stage)
+    if analysis.status == "queued" or resume_job is not None:
         queue: ArqRedis = request.app.state.redis_client
         analysis_id = str(analysis.id)
-        # A previous scan-only job can still have an ARQ result under the original ID.
-        job_id = f"{analysis_id}:parse" if resume_scan else analysis_id
+        # Older jobs may still have cached ARQ results under their original IDs.
+        job_id = f"{analysis_id}:{resume_job}" if resume_job is not None else analysis_id
         try:
             async with asyncio.timeout(5):
                 await queue.enqueue_job("analyze_repository", analysis_id, _job_id=job_id)

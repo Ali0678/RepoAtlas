@@ -16,7 +16,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.limits import MAX_SOURCE_FILE_BYTES
-from app.db.models import Analysis, File, Repo, Symbol
+from app.db.models import Analysis, Edge, File, Repo, Symbol
 from app.db.session import create_database_engine
 from app.services import repository_clone
 from app.services.repository_blobs import RepositoryBlobError, read_repository_blobs
@@ -25,10 +25,13 @@ from app.services.repository_scan import RepositoryScanError, scan_repository
 from app.workers.main import analyze_repository
 
 SOURCE_FILES = {
-    "src/main.py": ("python", b"from . import helper\n\ndef load(): ...\n"),
+    "src/main.py": ("python", b"from helper import VALUE\nimport sys\n\ndef load(): ...\n"),
+    "src/helper.py": ("python", b"VALUE = 1\n"),
+    "src/base.ts": ("typescript", b"export const BASE = 1;\n"),
     "src/view\tλ\n.TSX": (
         "typescript",
-        b'const broken = ;\nimport "./base";\nconst View = () => <main />;\n',
+        b'const broken = ;\nimport "./base";\nconst View = () => <main />;\n'
+        b'export { BASE } from "./base";\n',
     ),
     "script.mjs": ("javascript", b""),
 }
@@ -103,13 +106,14 @@ async def test_fetch_and_scan_pinned_snapshot(snapshot: LocalSnapshot) -> None:
         assert git(directory, "rev-parse", "FETCH_HEAD") == snapshot.pinned_sha
         assert git(directory, "rev-parse", "--is-shallow-repository") == "true"
         assert git(directory, "rev-parse", "--is-bare-repository") == "true"
-        files = await scan_repository(directory, max_files=3)
+        files = await scan_repository(directory, max_files=len(SOURCE_FILES))
         async with aclosing(read_repository_blobs(directory, files)) as blobs:
             actual = {file.path: (file.language, content) async for file, content in blobs}
         assert actual == SOURCE_FILES
 
-        with pytest.raises(RepositoryScanError, match="more than 2 source files"):
-            await scan_repository(directory, max_files=2)
+        limit = len(SOURCE_FILES) - 1
+        with pytest.raises(RepositoryScanError, match=f"more than {limit} source files"):
+            await scan_repository(directory, max_files=limit)
 
     assert not list(snapshot.work_directory.iterdir())
 
@@ -124,9 +128,10 @@ async def test_blob_reader_rejects_a_size_mismatch(snapshot: LocalSnapshot) -> N
 
 
 async def test_cleanup_after_scan_failure(snapshot: LocalSnapshot) -> None:
-    with pytest.raises(RepositoryScanError, match="more than 2 source files"):
+    limit = len(SOURCE_FILES) - 1
+    with pytest.raises(RepositoryScanError, match=f"more than {limit} source files"):
         async with clone_repository(snapshot.url, snapshot.pinned_sha) as directory:
-            await scan_repository(directory, max_files=2)
+            await scan_repository(directory, max_files=limit)
     assert not list(snapshot.work_directory.iterdir())
 
 
@@ -152,9 +157,8 @@ async def test_cleanup_after_clone_timeout(
     assert not list(snapshot.work_directory.iterdir())
 
 
-async def test_arq_resumes_scanned_analysis_and_saves_parse_results(
-    snapshot: LocalSnapshot,
-) -> None:
+@pytest.mark.parametrize("stage", ["queued", "scanned", "parsed"])
+async def test_arq_saves_completed_dependency_graph(snapshot: LocalSnapshot, stage: str) -> None:
     database_url = os.environ.get("REPOATLAS_TEST_DATABASE_URL")
     redis_url = os.environ.get("REPOATLAS_TEST_REDIS_URL")
     if not database_url or not redis_url:
@@ -170,24 +174,31 @@ async def test_arq_resumes_scanned_analysis_and_saves_parse_results(
             session.add(repo)
             await session.flush()
             resumed = Analysis(
-                repo_id=repo.id, commit_sha=snapshot.pinned_sha, status="running", stage="scanned"
+                repo_id=repo.id,
+                commit_sha=snapshot.pinned_sha,
+                status="queued" if stage == "queued" else "running",
+                stage=stage,
             )
             missing = Analysis(repo_id=repo.id, commit_sha="0" * 40)
             session.add_all([resumed, missing])
             await session.flush()
-            session.add(
-                File(analysis_id=resumed.id, path="stale.py", language="python", size_bytes=1)
-            )
-            existing_id = uuid4()
-            session.add(
-                File(
-                    id=existing_id,
-                    analysis_id=resumed.id,
-                    path="src/main.py",
-                    language="python",
-                    size_bytes=len(SOURCE_FILES["src/main.py"][1]),
+            existing_id = None
+            if stage != "queued":
+                existing_id = uuid4()
+                session.add_all(
+                    [
+                        File(
+                            analysis_id=resumed.id, path="stale.py", language="python", size_bytes=1
+                        ),
+                        File(
+                            id=existing_id,
+                            analysis_id=resumed.id,
+                            path="src/main.py",
+                            language="python",
+                            size_bytes=len(SOURCE_FILES["src/main.py"][1]),
+                        ),
+                    ]
                 )
-            )
 
         consumer = Worker(
             functions=[analyze_repository],
@@ -212,16 +223,20 @@ async def test_arq_resumes_scanned_analysis_and_saves_parse_results(
 
         assert (consumer.jobs_complete, consumer.jobs_failed) == (1, 1)
         async with sessions() as session:
-            parsed = await session.get(Analysis, resumed.id)
+            complete = await session.get(Analysis, resumed.id)
             failed = await session.get(Analysis, missing.id)
-            assert parsed is not None
-            assert (parsed.status, parsed.stage, parsed.stats) == (
-                "running",
-                "parsed",
+            assert complete is not None
+            assert complete.completed_at is not None
+            assert (complete.status, complete.stage, complete.stats) == (
+                "complete",
+                "complete",
                 {
                     "total_files": len(SOURCE_FILES),
                     "total_symbols": 2,
                     "files_with_syntax_errors": 1,
+                    "total_loc": 9,
+                    "total_edges": 2,
+                    "unresolved_imports": 1,
                 },
             )
             assert failed is not None
@@ -233,18 +248,38 @@ async def test_arq_resumes_scanned_analysis_and_saves_parse_results(
                 path: (language, len(content)) for path, (language, content) in SOURCE_FILES.items()
             }
             by_path = {file.path: file for file in files}
-            assert by_path["src/main.py"].id == existing_id
+            if existing_id is not None:
+                assert by_path["src/main.py"].id == existing_id
             assert by_path["src/main.py"].imports == [
-                {"module": ".", "kind": "from", "line": 1, "names": ["helper"]}
+                {"module": "helper", "kind": "from", "line": 1, "names": ["VALUE"]},
+                {"module": "sys", "kind": "import", "line": 2, "names": []},
             ]
             assert by_path["src/view\tλ\n.TSX"].imports == [
-                {"module": "./base", "kind": "import", "line": 2, "names": []}
+                {"module": "./base", "kind": "import", "line": 2, "names": []},
+                {"module": "./base", "kind": "reexport", "line": 4, "names": ["BASE"]},
             ]
             assert by_path["script.mjs"].imports == []
+            assert {file.path: (file.loc, file.complexity, file.cluster) for file in files} == {
+                "script.mjs": (0, 0, "/"),
+                "src/base.ts": (1, 1, "src"),
+                "src/helper.py": (1, 1, "src"),
+                "src/main.py": (3, 1, "src"),
+                "src/view\tλ\n.TSX": (4, 1, "src"),
+            }
+            paths = {file.id: file.path for file in files}
+            edge_query = select(Edge).where(Edge.analysis_id == resumed.id)
+            edges = list(await session.scalars(edge_query))
+            assert {
+                (paths[edge.source_file_id], paths[edge.target_file_id], edge.kind, edge.weight)
+                for edge in edges
+            } == {
+                ("src/main.py", "src/helper.py", "import", 1),
+                ("src/view\tλ\n.TSX", "src/base.ts", "import", 2),
+            }
             symbol_query = select(Symbol).where(Symbol.file_id.in_([file.id for file in files]))
             symbols = list(await session.scalars(symbol_query))
             assert {(symbol.name, symbol.kind, symbol.start_line) for symbol in symbols} == {
-                ("load", "function", 3),
+                ("load", "function", 4),
                 ("View", "function", 3),
             }
 
@@ -254,6 +289,9 @@ async def test_arq_resumes_scanned_analysis_and_saves_parse_results(
             assert set(ids) == {file.id for file in files}
             repeated = await session.scalars(symbol_query)
             assert {symbol.id for symbol in repeated} == {symbol.id for symbol in symbols}
+            assert {edge.id for edge in await session.scalars(edge_query)} == {
+                edge.id for edge in edges
+            }
         assert not list(snapshot.work_directory.iterdir())
     finally:
         try:

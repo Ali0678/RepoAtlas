@@ -1,6 +1,7 @@
 from tree_sitter import Node
 
 from app.services.parsing.grammars import create_parser
+from app.services.parsing.metrics import MetricsCounter
 from app.services.parsing.types import (
     ImportKind,
     ImportReference,
@@ -182,9 +183,11 @@ def parse_javascript(path: str, language: str, source: bytes) -> ParsedFile:
     root = create_parser(path, language).parse(source).root_node
     symbols: list[ParsedSymbol] = []
     imports: list[ImportReference] = []
+    metrics = MetricsCounter(source, language)
     pending = [root]
     while pending:
         node = pending.pop()
+        metrics.visit(node)
         kind = SYMBOL_KINDS.get(node.type)
         if kind is not None:
             symbol = _read_symbol(source, node, kind)
@@ -196,4 +199,9 @@ def parse_javascript(path: str, language: str, source: bytes) -> ParsedFile:
                 imports.append(reference)
         pending.extend(reversed(node.named_children))
 
-    return ParsedFile(symbols=symbols, imports=imports, has_syntax_errors=root.has_error)
+    return ParsedFile(
+        symbols=symbols,
+        imports=imports,
+        has_syntax_errors=root.has_error,
+        metrics=metrics.finish(),
+    )

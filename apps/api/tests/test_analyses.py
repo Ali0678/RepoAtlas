@@ -136,11 +136,12 @@ async def test_queue_failure_can_retry_with_same_job_id(
         assert call.kwargs == {"_job_id": job_id}
 
 
-async def test_scanned_analysis_enqueues_parse_with_a_new_job_id(
-    application: FastAPI, queued_analysis: Analysis
+@pytest.mark.parametrize(("stage", "suffix"), [("scanned", "parse"), ("parsed", "graph")])
+async def test_legacy_analysis_enqueues_with_a_new_job_id(
+    application: FastAPI, queued_analysis: Analysis, stage: str, suffix: str
 ) -> None:
     queued_analysis.status = "running"
-    queued_analysis.stage = "scanned"
+    queued_analysis.stage = stage
     async with browser(application) as client:
         result = await client.post(
             ANALYSES_PATH, json={"repo_url": PUBLIC_URL}, headers=TRUSTED_ORIGIN
@@ -149,7 +150,7 @@ async def test_scanned_analysis_enqueues_parse_with_a_new_job_id(
     assert result.status_code == 202
     assert result.json()["analysis_id"] == str(queued_analysis.id)
     application.state.redis_client.enqueue_job.assert_awaited_once_with(
-        "analyze_repository", str(queued_analysis.id), _job_id=f"{queued_analysis.id}:parse"
+        "analyze_repository", str(queued_analysis.id), _job_id=f"{queued_analysis.id}:{suffix}"
     )
 
 
@@ -157,7 +158,7 @@ async def test_scanned_analysis_enqueues_parse_with_a_new_job_id(
     ("status", "stage", "response_code"),
     [
         ("complete", "complete", 200),
-        ("running", "parsed", 202),
+        ("running", "parsing", 202),
     ],
 )
 async def test_existing_analysis_is_reused_without_enqueueing(

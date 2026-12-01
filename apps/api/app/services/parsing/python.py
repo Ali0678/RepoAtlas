@@ -4,6 +4,7 @@ from tokenize import detect_encoding
 from tree_sitter import Node
 
 from app.services.parsing.grammars import create_parser
+from app.services.parsing.metrics import MetricsCounter
 from app.services.parsing.types import ImportReference, ParsedFile, ParsedSymbol, SymbolKind
 
 IMPORT_STATEMENTS = {"import_statement", "import_from_statement", "future_import_statement"}
@@ -93,10 +94,12 @@ def parse_python(path: str, source: bytes) -> ParsedFile:
     root = create_parser(path, "python").parse(source).root_node
     symbols: list[ParsedSymbol] = []
     imports: list[ImportReference] = []
+    metrics = MetricsCounter(source, "python")
     pending = [(root, False)]
 
     while pending:
         node, in_class = pending.pop()
+        metrics.visit(node)
         if node.type in {"function_definition", "class_definition"}:
             kind: SymbolKind
             if node.type == "class_definition":
@@ -110,8 +113,12 @@ def parse_python(path: str, source: bytes) -> ParsedFile:
             in_class = kind == "class"
         elif node.type in IMPORT_STATEMENTS:
             imports.extend(_read_imports(source, node))
-            continue
 
         pending.extend((child, in_class) for child in reversed(node.named_children))
 
-    return ParsedFile(symbols=symbols, imports=imports, has_syntax_errors=root.has_error)
+    return ParsedFile(
+        symbols=symbols,
+        imports=imports,
+        has_syntax_errors=root.has_error,
+        metrics=metrics.finish(),
+    )
