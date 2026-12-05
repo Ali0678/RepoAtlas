@@ -2,11 +2,15 @@
 
 import * as React from "react";
 import type { GraphNode, RepoGraph, SymbolKind } from "@/types/graph";
+import type { FileDetail } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 export interface DetailsPanelProps {
   node: GraphNode;
   graph: RepoGraph;
+  fileDetail?: FileDetail;
+  detailError?: string;
+  onRetryDetail?: () => void;
   onClose: () => void;
   onSelectNode: (nodeId: string) => void;
   onAnalyzeImpact?: (nodeId: string) => void;
@@ -75,6 +79,9 @@ function getSymbolKindBadge(kind: SymbolKind) {
 export function DetailsPanel({
   node,
   graph,
+  fileDetail,
+  detailError,
+  onRetryDetail,
   onClose,
   onSelectNode,
   onAnalyzeImpact,
@@ -85,14 +92,10 @@ export function DetailsPanel({
   const [dependencyQuery, setDependencyQuery] = React.useState("");
   const [symbolQuery, setSymbolQuery] = React.useState("");
 
-
-
   // Cluster information & resolved accent color
   const cluster = React.useMemo(() => {
     return graph.clusters.find(
-      (c) =>
-        c.name.toLowerCase() === node.cluster.toLowerCase() ||
-        c.id === node.cluster
+      (c) => c.name.toLowerCase() === node.cluster.toLowerCase() || c.id === node.cluster
     );
   }, [graph.clusters, node.cluster]);
 
@@ -157,22 +160,22 @@ export function DetailsPanel({
     const q = dependencyQuery.toLowerCase();
     return currentDependencyList.filter(
       (item) =>
-        item.node.label.toLowerCase().includes(q) ||
-        item.node.path.toLowerCase().includes(q)
+        item.node.label.toLowerCase().includes(q) || item.node.path.toLowerCase().includes(q)
     );
   }, [currentDependencyList, dependencyQuery]);
 
   // Filtered symbols list
+  const symbols = fileDetail?.symbols ?? node.symbols;
   const filteredSymbols = React.useMemo(() => {
-    if (!symbolQuery.trim()) return node.symbols;
+    if (!symbolQuery.trim()) return symbols;
     const q = symbolQuery.toLowerCase();
-    return node.symbols.filter(
+    return symbols.filter(
       (sym) =>
         sym.name.toLowerCase().includes(q) ||
         sym.kind.toLowerCase().includes(q) ||
         (sym.signature && sym.signature.toLowerCase().includes(q))
     );
-  }, [node.symbols, symbolQuery]);
+  }, [symbols, symbolQuery]);
 
   return (
     <div
@@ -203,7 +206,12 @@ export function DetailsPanel({
                 className="flex items-center gap-1 px-2 py-1 rounded text-xs bg-rose-500/10 text-rose-400 border border-rose-500/25 hover:bg-rose-500/20 hover:border-rose-500/40 transition-colors cursor-pointer"
               >
                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M13 10V3L4 14h7v7l9-11h-7z"
+                  />
                 </svg>
                 <span>Impact</span>
               </button>
@@ -223,14 +231,29 @@ export function DetailsPanel({
             >
               {copied ? (
                 <>
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                  <svg
+                    className="w-3.5 h-3.5"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M5 13l4 4L19 7"
+                    />
                   </svg>
                   <span>Copied</span>
                 </>
               ) : (
                 <>
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <svg
+                    className="w-3.5 h-3.5"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
                     <path
                       strokeLinecap="round"
                       strokeLinejoin="round"
@@ -251,7 +274,12 @@ export function DetailsPanel({
               className="flex h-7 w-7 items-center justify-center rounded text-text-muted hover:text-text-primary hover:bg-surface-hover transition-colors cursor-pointer"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M6 18L18 6M6 6l12 12"
+                />
               </svg>
             </button>
           </div>
@@ -261,10 +289,7 @@ export function DetailsPanel({
           <h2 className="text-base font-semibold text-text-primary truncate font-mono">
             {node.label}
           </h2>
-          <p
-            className="text-xs text-text-muted font-mono truncate mt-0.5"
-            title={node.path}
-          >
+          <p className="text-xs text-text-muted font-mono truncate mt-0.5" title={node.path}>
             {node.path}
           </p>
         </div>
@@ -411,9 +436,7 @@ export function DetailsPanel({
                         x{weight}
                       </span>
                     ) : null}
-                    <span className="text-[10px] font-mono text-text-muted">
-                      {depNode.loc}L
-                    </span>
+                    <span className="text-[10px] font-mono text-text-muted">{depNode.loc}L</span>
                     <svg
                       className="w-3.5 h-3.5 text-text-muted group-hover:text-accent group-hover:translate-x-0.5 transition-all"
                       fill="none"
@@ -448,12 +471,22 @@ export function DetailsPanel({
         <div className="space-y-2 pt-2 border-t border-border-subtle/80">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-mono font-medium text-text-muted uppercase tracking-wider">
-              Exported Symbols ({node.symbols.length})
+              Symbols ({symbols.length})
             </span>
           </div>
 
           {/* Filter input for symbols if list has more than 5 symbols */}
-          {node.symbols.length > 5 ? (
+          {detailError && (
+            <p role="alert" className="text-xs text-danger">
+              {detailError}{" "}
+              {onRetryDetail && (
+                <button type="button" onClick={onRetryDetail} className="underline">
+                  Retry file details
+                </button>
+              )}
+            </p>
+          )}
+          {symbols.length > 5 ? (
             <input
               type="text"
               value={symbolQuery}
@@ -503,9 +536,7 @@ export function DetailsPanel({
             ) : (
               <div className="py-5 text-center rounded border border-dashed border-border-subtle bg-surface-elevated/40">
                 <p className="text-xs text-text-muted font-mono">
-                  {node.symbols.length === 0
-                    ? "No exported symbols indexed"
-                    : "No matching symbols found"}
+                  {symbols.length === 0 ? "No symbols indexed" : "No matching symbols found"}
                 </p>
               </div>
             )}

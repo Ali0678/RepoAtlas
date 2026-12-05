@@ -3,7 +3,7 @@
 import * as React from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
@@ -15,14 +15,21 @@ import { GraphEmptyState } from "@/features/graph/components/GraphEmptyState";
 import { ShortcutsModal } from "@/features/graph/components/ShortcutsModal";
 import { DetailsPanel } from "@/features/graph/components/DetailsPanel";
 import { SearchFilterBar } from "@/features/graph/components/SearchFilterBar";
-import { ChatPanel } from "@/features/chat/components/ChatPanel";
 import { ImpactPanel } from "@/features/impact/components/ImpactPanel";
 import { ColorModeSelector } from "@/features/graph/components/ColorModeSelector";
 import { useGraphKeyboardShortcuts } from "@/features/graph/hooks/useGraphKeyboardShortcuts";
 import { computeMatchingNodeIds } from "@/features/graph/lib/graphFilters";
 import { useGraphStore } from "@/store/useGraphStore";
-import { getGraph } from "@/lib/api";
-import type { RepoGraph, GraphNode } from "@/types/graph";
+import { ApiError, oauthReturnKey, signInUrl } from "@/lib/api";
+import {
+  useAnalysis,
+  useFileDetail,
+  useGraph,
+  useSession,
+  useSubmitAnalysis,
+} from "@/lib/analysisQueries";
+import { validateGitHubUrl } from "@/lib/validation";
+import type { GraphNode } from "@/types/graph";
 import type Sigma from "sigma";
 
 // Sigma reads WebGL globals on import, so even its module must stay in the browser.
@@ -31,16 +38,76 @@ const GraphCanvas = dynamic(
   { ssr: false, loading: () => <GraphLoadingState /> }
 );
 
-function ExploreContent() {
-  const searchParams = useSearchParams();
-  const repoParam = searchParams.get("repo") ?? "torvalds/linux";
-
-  const [graph, setGraph] = React.useState<RepoGraph | null>(null);
-  const [isLoading, setIsLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
-  const [inputUrl, setInputUrl] = React.useState(repoParam);
-  const [isChatOpen, setIsChatOpen] = React.useState(false);
+function ExploreContent({ analysisId, repoUrl }: { analysisId: string; repoUrl: string }) {
+  const router = useRouter();
+  const session = useSession();
+  const submit = useSubmitAnalysis();
+  const [inputUrl, setInputUrl] = React.useState(repoUrl);
+  const [inputError, setInputError] = React.useState<string | null>(null);
   const [showShortcuts, setShowShortcuts] = React.useState(false);
+  const [canvasVersion, setCanvasVersion] = React.useState(0);
+  const autoSubmitted = React.useRef(false);
+  const { status, progress } = useAnalysis(analysisId, Boolean(session.data));
+  const analysisStatus = progress?.status ?? status.data?.status;
+  const graphRequest = useGraph(analysisId, Boolean(session.data) && analysisStatus === "complete");
+  const graph = session.data && analysisStatus === "complete" ? graphRequest.data : undefined;
+  const needsSignIn =
+    session.data === null ||
+    [submit.error, status.error, graphRequest.error].some(
+      (error) => error instanceof ApiError && error.status === 401
+    );
+  const isLoading =
+    session.isPending ||
+    submit.isPending ||
+    Boolean(
+      analysisId && (status.isPending || (analysisStatus === "complete" && graphRequest.isPending))
+    );
+
+  const { mutate } = submit;
+  const startAnalysis = React.useCallback(
+    (url: string) => {
+      const validation = validateGitHubUrl(url);
+      if (!validation.data) {
+        setInputError(validation.error ?? "Enter a GitHub repository URL.");
+        return;
+      }
+      setInputError(null);
+      const cleanUrl = validation.data.cleanUrl;
+      mutate(cleanUrl, {
+        onSuccess: (analysis) => {
+          const params = new URLSearchParams({ analysis: analysis.analysis_id, repo: cleanUrl });
+          router.replace(`/explore?${params}`);
+        },
+      });
+    },
+    [mutate, router]
+  );
+
+  React.useEffect(() => {
+    if (!session.data || analysisId || !repoUrl || autoSubmitted.current) return;
+    autoSubmitted.current = true;
+    startAnalysis(repoUrl);
+  }, [analysisId, repoUrl, session.data, startAnalysis]);
+
+  React.useEffect(() => {
+    const store = useGraphStore.getState();
+    store.clearSelection();
+    store.resetHover();
+    store.clearFilters();
+    store.clearImpactMode();
+  }, [analysisId]);
+
+  function rememberSignInDestination() {
+    const validation = validateGitHubUrl(inputUrl);
+    const params = new URLSearchParams();
+    if (analysisId) params.set("analysis", analysisId);
+    if (validation.data) params.set("repo", validation.data.cleanUrl);
+    try {
+      sessionStorage.setItem(oauthReturnKey, params.toString());
+    } catch {
+      // The session can still start when browser storage is unavailable.
+    }
+  }
 
   const sigmaRef = React.useRef<Sigma | null>(null);
   const focusSearch = React.useCallback(() => {
@@ -68,49 +135,10 @@ function ExploreContent() {
   const setImpactTarget = useGraphStore((s) => s.setImpactTarget);
   const clearImpactMode = useGraphStore((s) => s.clearImpactMode);
 
-  // retryCount increments each time the user clicks Retry.
-  // The fetch useEffect depends on [repoParam, retryCount] so it re-runs on retry
-  // without calling setState inside the effect body itself (satisfies react-hooks/set-state-in-effect).
-  const [retryCount, setRetryCount] = React.useState(0);
-  const handleRetry = React.useCallback(() => setRetryCount((c) => c + 1), []);
-
-  React.useEffect(() => {
-    // Reset the previous request before starting a new mock load.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setIsLoading(true);
-    setError(null);
-    setGraph(null);
-
-    let isMounted = true;
-    getGraph(repoParam)
-      .then((data) => {
-        if (isMounted) {
-          setGraph(data);
-          setError(null);
-        }
-      })
-      .catch((err: Error) => {
-        if (isMounted) setError(err.message);
-      })
-      .finally(() => {
-        if (isMounted) setIsLoading(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [repoParam, retryCount]);
-
-  // Escape key priority: exit impact > deselect > close chat
   const handleEscape = React.useCallback(() => {
-    if (impactTargetId) {
-      clearImpactMode();
-    } else if (selectedNodeId) {
-      clearSelection();
-    } else if (isChatOpen) {
-      setIsChatOpen(false);
-    }
-  }, [impactTargetId, selectedNodeId, isChatOpen, clearImpactMode, clearSelection]);
+    if (impactTargetId) clearImpactMode();
+    else if (selectedNodeId) clearSelection();
+  }, [impactTargetId, selectedNodeId, clearImpactMode, clearSelection]);
 
   const handleToggleShortcuts = React.useCallback(() => {
     setShowShortcuts((prev) => !prev);
@@ -155,19 +183,87 @@ function ExploreContent() {
     [graph, setSelectedNodeId]
   );
 
-  // Determine what to show in the main canvas area
+  const detail = useFileDetail(analysisId, selectedNode?.id ?? "", Boolean(graph));
+
   const canvasContent = (() => {
+    if (needsSignIn) {
+      return (
+        <div className="grid h-full place-content-center gap-4 p-6 text-center">
+          <h1 className="text-xl">Sign in to explore repositories</h1>
+          <a href={signInUrl} onClick={rememberSignInDestination} className="text-accent underline">
+            Sign in with GitHub
+          </a>
+        </div>
+      );
+    }
+    if (session.isError) {
+      return (
+        <GraphErrorState message={session.error.message} onRetry={() => void session.refetch()} />
+      );
+    }
+    if (submit.isError) {
+      return (
+        <GraphErrorState message={submit.error.message} onRetry={() => startAnalysis(inputUrl)} />
+      );
+    }
+    if (submit.isPending) {
+      return <GraphLoadingState />;
+    }
+    if (analysisId && status.isError && !analysisStatus) {
+      return (
+        <GraphErrorState message={status.error.message} onRetry={() => void status.refetch()} />
+      );
+    }
+    if (analysisStatus === "failed") {
+      return (
+        <GraphErrorState message={progress?.message ?? status.data?.error ?? "Analysis failed."} />
+      );
+    }
+    if (analysisStatus === "queued" || analysisStatus === "running") {
+      return (
+        <div className="grid h-full place-content-center gap-3 p-6 text-center">
+          <div role="status" aria-live="polite">
+            <h1 className="text-xl">Analyzing repository</h1>
+            <p className="mt-2 text-text-muted">
+              {progress?.message ?? status.data?.stage ?? "Queued"}
+            </p>
+          </div>
+          <progress
+            aria-label="Analysis progress"
+            max={100}
+            value={progress?.percent ?? undefined}
+          />
+        </div>
+      );
+    }
+    if (graphRequest.isError) {
+      return (
+        <GraphErrorState
+          message={graphRequest.error.message}
+          onRetry={() => void graphRequest.refetch()}
+        />
+      );
+    }
     if (isLoading) return <GraphLoadingState />;
-    if (error) return <GraphErrorState message={error} onRetry={handleRetry} />;
+    if (!analysisId) {
+      return (
+        <div className="grid h-full place-content-center p-6 text-center">
+          Enter a public GitHub repository URL to begin.
+        </div>
+      );
+    }
     if (!graph || graph.nodes.length === 0) return <GraphEmptyState />;
     return (
       <>
-        <GraphBoundary key={retryCount} onRetry={handleRetry}>
+        <GraphBoundary
+          key={canvasVersion}
+          onRetry={() => setCanvasVersion((version) => version + 1)}
+        >
           <GraphCanvas data={graph} sigmaRef={sigmaRef} />
         </GraphBoundary>
 
         <div className="atlas-map-stamp">
-          <span>REPOSITORY SURVEY / MOCK DATA</span>
+          <span>REPOSITORY SURVEY</span>
           <strong>
             {graph.repo.owner}/{graph.repo.name}
           </strong>
@@ -179,38 +275,6 @@ function ExploreContent() {
         {/* Floating Color Mode Selector & Adaptive Legend */}
         <div className="absolute top-4 right-4 z-20">
           <ColorModeSelector graph={graph} />
-        </div>
-
-        {/* Floating Chat Panel & Toggle Button */}
-        <div className="absolute bottom-4 left-3 right-3 sm:right-auto z-30">
-          {isChatOpen ? (
-            <ChatPanel
-              graph={graph}
-              onSelectNode={handleSelectNode}
-              onClose={() => setIsChatOpen(false)}
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setIsChatOpen(true)}
-              className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-surface-panel/95 hover:bg-surface-elevated border border-border-subtle hover:border-accent text-xs font-medium text-text-primary shadow-xl backdrop-blur transition-all cursor-pointer group"
-            >
-              <span className="flex h-5 w-5 items-center justify-center rounded bg-accent/15 text-accent group-hover:scale-110 transition-transform">
-                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"
-                  />
-                </svg>
-              </span>
-              <span>Ask RepoAtlas AI</span>
-              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-surface-elevated border border-border-subtle text-accent">
-                mock
-              </span>
-            </button>
-          )}
         </div>
 
         {/* ? shortcut hint */}
@@ -245,47 +309,50 @@ function ExploreContent() {
               </span>
             </div>
 
-            <div className="hidden sm:block flex-1 min-w-0 max-w-md">
-              <Input
-                aria-label="Repository URL"
-                value={inputUrl}
-                onChange={(e) => setInputUrl(e.target.value)}
-                placeholder="github.com/owner/repository"
-              />
-            </div>
-
-            <div className="flex items-center gap-2">
+            <form
+              className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (session.data && !needsSignIn) startAnalysis(inputUrl);
+              }}
+            >
+              <div className="min-w-40 flex-1">
+                <Input
+                  aria-label="Repository URL"
+                  aria-invalid={Boolean(inputError)}
+                  aria-describedby={inputError ? "workspace-url-error" : undefined}
+                  value={inputUrl}
+                  onChange={(event) => {
+                    setInputUrl(event.target.value);
+                    setInputError(null);
+                  }}
+                  placeholder="github.com/owner/repository"
+                />
+              </div>
               <Button
-                variant={isChatOpen ? "primary" : "ghost"}
+                type="submit"
+                variant="primary"
                 size="sm"
-                onClick={() => setIsChatOpen((prev) => !prev)}
-                className="flex items-center gap-1.5"
+                disabled={!session.data || needsSignIn || submit.isPending}
+                isLoading={submit.isPending}
               >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"
-                  />
-                </svg>
-                <span>Ask AI</span>
-              </Button>
-              <Link href="/">
-                <Button variant="ghost" size="sm">
-                  Gallery
-                </Button>
-              </Link>
-              <Button variant="primary" size="sm" isLoading={isLoading}>
                 Analyze
               </Button>
-            </div>
+              {inputError && (
+                <p id="workspace-url-error" role="alert" className="w-full text-xs text-danger">
+                  {inputError}
+                </p>
+              )}
+            </form>
+            <Link href="/" className="text-sm text-text-secondary hover:text-accent">
+              Gallery
+            </Link>
           </div>
         }
         sidebar={
           graph ? (
             <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
-              <SearchFilterBar graph={graph} />
+              <SearchFilterBar graph={graph} onSelectNode={handleSelectNode} />
               {impactTargetId ? (
                 <ImpactPanel
                   key={impactTargetId}
@@ -298,6 +365,9 @@ function ExploreContent() {
                 <DetailsPanel
                   key={selectedNode.id}
                   node={selectedNode}
+                  fileDetail={detail.data}
+                  detailError={detail.error?.message}
+                  onRetryDetail={() => void detail.refetch()}
                   graph={graph}
                   onClose={clearSelection}
                   onSelectNode={handleSelectNode}
@@ -351,10 +421,20 @@ function ExploreContent() {
   );
 }
 
+function ExploreRoute() {
+  const params = useSearchParams();
+  const analysisId = params.get("analysis") ?? "";
+  const repo = params.get("repo") ?? "";
+  const repoUrl = /^[\w.-]+\/[\w.-]+$/.test(repo) ? `https://github.com/${repo}` : repo;
+  return (
+    <ExploreContent key={`${analysisId}:${repoUrl}`} analysisId={analysisId} repoUrl={repoUrl} />
+  );
+}
+
 export default function ExplorePage() {
   return (
     <React.Suspense fallback={<div className="h-screen w-screen bg-surface-base" />}>
-      <ExploreContent />
+      <ExploreRoute />
     </React.Suspense>
   );
 }

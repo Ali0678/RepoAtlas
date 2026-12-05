@@ -3,6 +3,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { SurveyMap } from "@/components/SurveyMap";
+import { oauthReturnKey } from "@/lib/api";
 import { validateGitHubUrl } from "@/lib/validation";
 const repositories = [
   [
@@ -41,6 +42,17 @@ export default function LandingPage() {
   const router = useRouter();
   const [url, setUrl] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    try {
+      const destination = sessionStorage.getItem(oauthReturnKey);
+      if (destination === null) return;
+      sessionStorage.removeItem(oauthReturnKey);
+      const search = new URLSearchParams(destination).toString();
+      router.replace(search ? `/explore?${search}` : "/explore");
+    } catch {
+      // The landing page remains usable when browser storage is unavailable.
+    }
+  }, [router]);
   function analyze(event: React.FormEvent) {
     event.preventDefault();
     const result = validateGitHubUrl(url);
@@ -49,7 +61,7 @@ export default function LandingPage() {
       return;
     }
     setError(null);
-    router.push(`/explore?repo=${result.data.owner}/${result.data.repo}`);
+    router.push(`/explore?${new URLSearchParams({ repo: result.data.cleanUrl })}`);
   }
   return (
     <div className="atlas-landing">
@@ -88,7 +100,7 @@ export default function LandingPage() {
                 <input
                   id="repository-url"
                   aria-invalid={!!error}
-                  aria-describedby={error ? "url-error" : "preview-note"}
+                  aria-describedby={error ? "url-error" : undefined}
                   value={url}
                   onChange={(event) => {
                     setUrl(event.target.value);
@@ -103,9 +115,6 @@ export default function LandingPage() {
                   {error}
                 </p>
               )}
-              <small id="preview-note">
-                Frontend field edition. All routes currently open the same interactive mock map.
-              </small>
             </form>
           </div>
           <SurveyMap />
@@ -120,7 +129,7 @@ export default function LandingPage() {
             [
               "02",
               "Follow the evidence",
-              "Ask a question and navigate to its cited files. Streaming answers are simulated in this edition.",
+              "Search files and symbols, then open a file to see its dependencies.",
             ],
             [
               "03",
@@ -141,10 +150,7 @@ export default function LandingPage() {
               <div className="atlas-kicker">The collection / 001—006</div>
               <h2>Start somewhere interesting.</h2>
             </div>
-            <p>
-              A reading list for curious engineers. Each entry opens our mock workspace; real
-              analyses arrive in Phase 2.
-            </p>
+            <p>Pick a public repository to build its dependency map.</p>
           </div>
           <div className="atlas-repositories">
             {repositories.map(([owner, name, language, description], index) => (

@@ -9,10 +9,11 @@ import { cn } from "@/lib/utils";
 
 export interface SearchFilterBarProps {
   graph: RepoGraph;
+  onSelectNode?: (id: string) => void;
   className?: string;
 }
 
-export function SearchFilterBar({ graph, className }: SearchFilterBarProps) {
+export function SearchFilterBar({ graph, onSelectNode, className }: SearchFilterBarProps) {
   const searchQuery = useGraphStore((s) => s.searchQuery);
   const setSearchQuery = useGraphStore((s) => s.setSearchQuery);
   const clusterFilter = useGraphStore((s) => s.clusterFilter);
@@ -24,6 +25,10 @@ export function SearchFilterBar({ graph, className }: SearchFilterBarProps) {
 
   const totalNodes = graph.nodes.length;
   const matchCount = matchingNodeIds === null ? totalNodes : matchingNodeIds.size;
+  const searchResults =
+    searchQuery.trim() && matchingNodeIds
+      ? graph.nodes.filter((node) => matchingNodeIds.has(node.id)).slice(0, 10)
+      : [];
 
   const filtersActive = isFilterActive({
     query: searchQuery,
@@ -52,6 +57,23 @@ export function SearchFilterBar({ graph, className }: SearchFilterBarProps) {
         placeholder="Search by path or symbol..."
       />
 
+      {onSelectNode && searchResults.length > 0 && (
+        <ul aria-label="Matching files" className="max-h-28 space-y-1 overflow-y-auto">
+          {searchResults.map((node) => (
+            <li key={node.id}>
+              <button
+                type="button"
+                title={node.path}
+                onClick={() => onSelectNode(node.id)}
+                className="w-full truncate rounded px-2 py-1 text-left text-xs text-text-primary hover:bg-surface-elevated"
+              >
+                {node.path}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
       {/* Language chips: empty selection means "all languages" */}
       <div className="flex flex-wrap gap-1.5">
         {languageEntries.map(([language, count]) => {
@@ -75,7 +97,7 @@ export function SearchFilterBar({ graph, className }: SearchFilterBarProps) {
       </div>
 
       {/* Cluster toggles (replaces the old static legend) */}
-      <div className="space-y-1">
+      <div className="max-h-32 space-y-1 overflow-y-auto">
         <p className="text-[11px] font-mono font-medium uppercase tracking-wider text-text-muted">
           Clusters
         </p>

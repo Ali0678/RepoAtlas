@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Fraunces, Manrope, IBM_Plex_Mono } from "next/font/google";
+import { QueryProvider } from "@/components/QueryProvider";
 import "./globals.css";
 
 const bodyFont = Manrope({
@@ -30,7 +31,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${bodyFont.variable} ${monoFont.variable} ${displayFont.variable}`}>
       <body className="min-h-full bg-surface-base text-text-primary antialiased selection:bg-accent/30 selection:text-white">
-        {children}
+        <QueryProvider>{children}</QueryProvider>
       </body>
     </html>
   );

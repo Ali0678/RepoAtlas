@@ -1,19 +1,71 @@
-import mockGraphData from "@/mocks/mock-graph.json";
-import type { RepoGraph } from "@/types/graph";
+import type { components } from "@/types/api.generated";
 
-/**
- * Fetches the dependency graph for a specific analysis.
- *
- * In Phase 1, this returns typed mock data with a simulated async latency.
- * In Phase 2 (P2-S11), this will be swapped to fetch from `GET /api/v1/analyses/{id}/graph`.
- */
-export async function getGraph(analysisId: string): Promise<RepoGraph> {
-  // Simulate network latency (150ms) so loading spinners and async hooks behave realistically
-  await new Promise((resolve) => setTimeout(resolve, 150));
+const apiOrigin = (process.env.NEXT_PUBLIC_API_ORIGIN ?? "http://localhost:8000").replace(
+  /\/$/,
+  ""
+);
+export const signInUrl = `${apiOrigin}/api/v1/auth/github/login`;
+export const oauthReturnKey = "repoatlas:oauth-return";
 
-  if (!analysisId) {
-    throw new Error("Analysis ID is required to fetch repository graph.");
+export type AnalysisStatus = components["schemas"]["AnalysisStatusResponse"];
+export type FileDetail = components["schemas"]["FileDetail"];
+export type CurrentUser = components["schemas"]["CurrentUser"];
+
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string
+  ) {
+    super(message);
+    this.name = "ApiError";
   }
+}
 
-  return mockGraphData as unknown as RepoGraph;
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await fetch(`${apiOrigin}${path}`, { ...options, credentials: "include" });
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    const detail = body && typeof body === "object" && "detail" in body ? body.detail : null;
+    throw new ApiError(
+      response.status,
+      typeof detail === "string" ? detail : `The API returned HTTP ${response.status}.`
+    );
+  }
+  return response.json() as Promise<T>;
+}
+
+function analysisPath(id: string) {
+  return `/api/v1/analyses/${encodeURIComponent(id)}`;
+}
+
+export function getCurrentUser(signal: AbortSignal) {
+  return request<CurrentUser>("/api/v1/me", { signal }).catch((error: unknown) => {
+    if (error instanceof ApiError && error.status === 401) return null;
+    throw error;
+  });
+}
+
+export function submitAnalysis(repoUrl: string) {
+  const body: components["schemas"]["CreateAnalysisRequest"] = { repo_url: repoUrl };
+  return request<AnalysisStatus>("/api/v1/analyses", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function getAnalysis(id: string, signal: AbortSignal) {
+  return request<AnalysisStatus>(analysisPath(id), { signal });
+}
+
+export function getGraph(id: string, signal: AbortSignal) {
+  return request<components["schemas"]["RepoGraph"]>(`${analysisPath(id)}/graph`, { signal });
+}
+
+export function getFileDetail(id: string, fileId: string, signal: AbortSignal) {
+  return request<FileDetail>(`${analysisPath(id)}/files/${encodeURIComponent(fileId)}`, { signal });
+}
+
+export function openAnalysisEvents(id: string) {
+  return new EventSource(`${apiOrigin}${analysisPath(id)}/events`, { withCredentials: true });
 }
