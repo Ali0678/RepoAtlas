@@ -9,13 +9,21 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.api.v1.auth import CurrentUser, get_current_user, require_trusted_origin
+from app.api.v1.auth import AUTH_HEADERS, CurrentUser, get_current_user, require_trusted_origin
+from app.db.models import Analysis
 from app.schemas.analysis import (
     AnalysisProgressEvent,
     AnalysisStatusResponse,
     CreateAnalysisRequest,
 )
+from app.schemas.graph import FileDetail, RepoGraph
 from app.services.analyses import create_or_get_analysis, get_analysis
+from app.services.analysis_graph import (
+    GraphTooLargeError,
+    check_analysis_graph_limits,
+    read_analysis_graph,
+    read_file_detail,
+)
 from app.services.analysis_progress import (
     TERMINAL_STATUSES,
     read_analysis_progress,
@@ -110,3 +118,61 @@ async def get_analysis_events(
 ) -> AsyncIterator[ServerSentEvent]:
     async for event in events:
         yield ServerSentEvent(event="progress", data=event)
+
+
+async def completed_analysis(
+    analysis_id: UUID,
+    session: Annotated[AsyncSession, Depends(analysis_session)],
+) -> Analysis:
+    analysis = await get_analysis(session, analysis_id)
+    if analysis is None:
+        raise HTTPException(status_code=404, detail="Analysis not found")
+    if analysis.status != "complete":
+        raise HTTPException(status_code=409, detail=f"Analysis is {analysis.status}.")
+    return analysis
+
+
+@router.get(
+    "/{analysis_id}/graph",
+    response_model=RepoGraph,
+    responses={304: {"description": "Graph unchanged"}},
+    dependencies=[Depends(get_current_user)],
+)
+async def get_analysis_graph(
+    request: Request,
+    response: Response,
+    analysis: Annotated[Analysis, Depends(completed_analysis)],
+    session: Annotated[AsyncSession, Depends(analysis_session)],
+) -> RepoGraph | Response:
+    # Bump the version when a change affects the serialized graph representation.
+    tag = f'"graph-v1-{analysis.id}-{analysis.commit_sha}"'
+    headers = {**AUTH_HEADERS, "Cache-Control": "private, no-cache", "ETag": f"W/{tag}"}
+    requested_tags = {
+        candidate.strip().removeprefix("W/")
+        for value in request.headers.getlist("if-none-match")
+        for candidate in value.split(",")
+    }
+    try:
+        if tag in requested_tags or "*" in requested_tags:
+            await check_analysis_graph_limits(session, analysis.id)
+            return Response(status_code=304, headers=headers)
+        graph = await read_analysis_graph(session, analysis)
+    except GraphTooLargeError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    response.headers.update(headers)
+    return graph
+
+
+@router.get("/{analysis_id}/files/{file_id}", dependencies=[Depends(get_current_user)])
+async def get_analysis_file(
+    file_id: UUID,
+    analysis: Annotated[Analysis, Depends(completed_analysis)],
+    session: Annotated[AsyncSession, Depends(analysis_session)],
+) -> FileDetail:
+    try:
+        file = await read_file_detail(session, analysis.id, file_id)
+    except GraphTooLargeError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    if file is None:
+        raise HTTPException(status_code=404, detail="File not found in this analysis")
+    return file

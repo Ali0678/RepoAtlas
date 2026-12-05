@@ -32,6 +32,7 @@ class ResolvedRepository:
     owner: str
     name: str
     commit_sha: str
+    default_branch: str | None = None
 
     @property
     def url(self) -> str:
@@ -88,7 +89,12 @@ async def resolve_repository(repo_url: str) -> ResolvedRepository:
             if SHA_PATTERN.fullmatch(commit_sha) is None:
                 raise GitHubRepoError(502, "GitHub returned an invalid commit SHA")
 
-            return ResolvedRepository(owner=owner, name=name, commit_sha=commit_sha)
+            return ResolvedRepository(
+                owner=owner,
+                name=name,
+                commit_sha=commit_sha,
+                default_branch=metadata.default_branch,
+            )
 
     except httpx.HTTPStatusError as error:
         status = error.response.status_code

@@ -14,6 +14,7 @@ class Analysis(Identified, CreatedAt, Base):
 
     repo_id: Mapped[UUID] = mapped_column(ForeignKey("repos.id", ondelete="CASCADE"))
     commit_sha: Mapped[str]
+    default_branch: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(server_default="queued")
     stage: Mapped[str] = mapped_column(server_default="queued")
     error: Mapped[str | None] = mapped_column(Text)

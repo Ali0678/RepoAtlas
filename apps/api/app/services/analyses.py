@@ -35,6 +35,7 @@ async def create_or_get_analysis(
             .values(
                 repo_id=repo_id,
                 commit_sha=repository.commit_sha,
+                default_branch=repository.default_branch,
                 created_by=user_id,
             )
             .on_conflict_do_nothing(constraint="uq_analyses_repo_commit")

@@ -68,7 +68,7 @@ async def test_default_branch_resolution_uses_github_api(
 
     repository = await github_repos.resolve_repository("https://github.com/Pallets/Flask.git/")
 
-    assert repository == ResolvedRepository("pallets", "flask", COMMIT_SHA)
+    assert repository == ResolvedRepository("pallets", "flask", COMMIT_SHA, "dev/main")
     assert [request.url.host for request in requests] == ["api.github.com", "api.github.com"]
     assert requests[0].url.path == "/repos/pallets/flask"
     assert requests[1].url.raw_path == b"/repos/pallets/flask/commits/heads%2Fdev%2Fmain"
@@ -189,7 +189,7 @@ async def test_postgres_reuses_concurrent_submissions() -> None:
     try:
         async with sessions.begin() as session:
             session.add(user)
-        repository = ResolvedRepository(owner, "demo", COMMIT_SHA)
+        repository = ResolvedRepository(owner, "demo", COMMIT_SHA, "main")
         async with (
             sessions() as first_session,
             sessions() as second_session,
@@ -204,11 +204,17 @@ async def test_postgres_reuses_concurrent_submissions() -> None:
         first, second = first_task.result(), second_task.result()
         assert first.id == second.id
         assert first.status == second.status == "queued"
+        assert first.default_branch == second.default_branch == "main"
         async with sessions() as session:
-            newer = await create_or_get_analysis(
-                session, ResolvedRepository(owner, "demo", "b" * 40), user.id
+            same_commit = await create_or_get_analysis(
+                session, ResolvedRepository(owner, "demo", COMMIT_SHA, "trunk"), user.id
             )
+            newer = await create_or_get_analysis(
+                session, ResolvedRepository(owner, "demo", "b" * 40, "trunk"), user.id
+            )
+        assert same_commit.id == first.id and same_commit.default_branch == "main"
         assert newer.id != first.id
+        assert newer.default_branch == "trunk"
         assert newer.repo_id == first.repo_id
     finally:
         try:
