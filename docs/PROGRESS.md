@@ -5,9 +5,9 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 ## Current status
 
 - Phase: 2 (Backend and ingestion); Phase 1 complete, confirmed by Ali
-- Current step: P2-S09 (brief pending)
-- Last completed step: P2-S08
-- Last updated: 2026-12-01
+- Current step: P2-S10 (brief pending)
+- Last completed step: P2-S09
+- Last updated: 2026-12-05
 
 ## Environment facts
 
@@ -55,6 +55,7 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 | P2-S06 | 2026-11-22 | ARQ worker fetches the pinned commit, scans eligible files, and saves the inventory with its checkpoint | b692aba |
 | P2-S07 | 2026-11-29 | Tree-sitter extracts symbols and import references, and the worker saves both at the parsed checkpoint | d48fd1a |
 | P2-S08 | 2026-12-01 | Worker saves weighted import edges, file metrics, and directory clusters before completing the analysis | 1360d81 |
+| P2-S09 | 2026-12-05 | Worker publishes progress through Redis and the authenticated API streams updates over SSE | e6e2039 |
 
 ## Visual redesign (2026-11-09)
 
@@ -82,6 +83,7 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 - ADR-022 defers Phase 3 and focuses the release on repository exploration and file-level impact.
 - ADR-023 records the file import format and the transactional parsing checkpoint.
 - ADR-024 records snapshot-based import resolution and atomic graph completion.
+- ADR-025 records the progress stream and its PostgreSQL fallback.
 
 ## P2-S04/P2-S05 verification (2026-11-20)
 
@@ -103,9 +105,14 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 - All 126 API tests passed with disposable PostgreSQL and Redis. Ruff, formatting, strict mypy, and Alembic upgrade passed. Ali confirmed verification and completed the understanding check.
 - The Flask snapshot reached `complete` with 83 files, 176 edges, 376 unresolved import references, and 13,337 lines of code. Resubmitting a simulated legacy `parsed` analysis restored the same graph and preserved the file IDs while the original ARQ result was still in Redis.
 
+## P2-S09 verification (2026-12-05)
+
+- All 127 API tests passed with disposable PostgreSQL and Redis. Ruff, formatting, strict mypy, and Alembic upgrade passed. The HTTP test covers authentication, reconnects, missed Redis notifications, and subscription cleanup. Ali confirmed verification and chose to skip the understanding check.
+- A signed-in `curl -N` request followed a fresh Flask analysis through `queued`, `cloning`, `scanning`, `parsing`, `linking`, and `complete`. The stream closed after the final event.
+
 ## Next step
 
-- P2-S09 streams analysis progress from the worker through Redis to an SSE endpoint.
+- P2-S10 exposes the saved graph and file details through the API.
 
 ## Known issues and tech debt
 

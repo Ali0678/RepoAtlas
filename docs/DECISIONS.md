@@ -181,3 +181,11 @@ The parser stores symbols in `symbols` and unresolved import references in each 
 Resolve Python imports against conventional repository roots and JavaScript and TypeScript relative imports against the pinned file inventory. Count references that cannot be resolved and combine repeated references between the same file pair into one weighted edge. Group files by top-level directory, with `/` for root files. Tree-sitter counts nonblank code lines and estimates file complexity as one plus the number of decision points for files with code.
 
 Save files, symbols, edges, and the `complete` status in one PostgreSQL transaction. A repeat job for a completed analysis leaves the saved graph intact. Resubmitting a legacy `parsed` analysis uses a `:graph` ARQ job suffix and rereads the pinned snapshot to fill the metrics while preserving file IDs.
+
+## ADR-025: Stream committed analysis progress over SSE
+
+**Status** Accepted
+
+The worker commits each stage to PostgreSQL before publishing to a Redis channel for that analysis. Parsing saves the file data and `linking` checkpoint in one transaction. A second transaction saves the graph and `complete` together.
+
+The authenticated SSE endpoint subscribes before refreshing the current stage. Redis notifications prompt a PostgreSQL read, and a check every 10 seconds covers missed notifications. A reconnect starts from the saved stage. The stream closes at `complete` or `failed` and releases its subscription on disconnect.

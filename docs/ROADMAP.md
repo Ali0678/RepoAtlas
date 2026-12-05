@@ -94,7 +94,7 @@ Teach in this phase: async Python, FastAPI dependency injection, SQLAlchemy 2 as
 - [x] **P2-S08 Graph construction and metrics**
   Resolve imports to file edges, compute LOC and complexity, assign clusters by top-level directory.
   DoD: `edges` populated and correct on a fixture repo, unresolved imports counted not crashed on.
-- [ ] **P2-S09 Progress streaming**
+- [x] **P2-S09 Progress streaming**
   Worker publishes stage events to Redis, API exposes SSE endpoint.
   DoD: browser or curl shows live stage progress for a running analysis.
 - [ ] **P2-S10 Graph endpoint**
