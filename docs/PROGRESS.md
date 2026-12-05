@@ -5,8 +5,8 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 ## Current status
 
 - Phase: 2 (Backend and ingestion); Phase 1 complete, confirmed by Ali
-- Current step: P2-S10 (brief pending)
-- Last completed step: P2-S09
+- Current step: P2-S11 (brief pending)
+- Last completed step: P2-S10
 - Last updated: 2026-12-05
 
 ## Environment facts
@@ -56,6 +56,7 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 | P2-S07 | 2026-11-29 | Tree-sitter extracts symbols and import references, and the worker saves both at the parsed checkpoint | d48fd1a |
 | P2-S08 | 2026-12-01 | Worker saves weighted import edges, file metrics, and directory clusters before completing the analysis | 1360d81 |
 | P2-S09 | 2026-12-05 | Worker publishes progress through Redis and the authenticated API streams updates over SSE | e6e2039 |
+| P2-S10 | 2026-12-05 | Authenticated API serves bounded dependency graphs and file details with conditional graph caching | 9046bbd |
 
 ## Visual redesign (2026-11-09)
 
@@ -84,6 +85,7 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 - ADR-023 records the file import format and the transactional parsing checkpoint.
 - ADR-024 records snapshot-based import resolution and atomic graph completion.
 - ADR-025 records the progress stream and its PostgreSQL fallback.
+- ADR-026 records graph and file endpoint limits and cache validation.
 
 ## P2-S04/P2-S05 verification (2026-11-20)
 
@@ -110,9 +112,14 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 - All 127 API tests passed with disposable PostgreSQL and Redis. Ruff, formatting, strict mypy, and Alembic upgrade passed. The HTTP test covers authentication, reconnects, missed Redis notifications, and subscription cleanup. Ali confirmed verification and chose to skip the understanding check.
 - A signed-in `curl -N` request followed a fresh Flask analysis through `queued`, `cloning`, `scanning`, `parsing`, `linking`, and `complete`. The stream closed after the final event.
 
+## P2-S10 verification (2026-12-05)
+
+- All 134 API tests passed with disposable PostgreSQL and Redis. Ruff, formatting, strict mypy, and the Alembic schema check passed. Migration 0003 preserved an existing analysis through upgrade, downgrade, and re-upgrade.
+- A fresh Flask analysis returned 83 nodes and 176 edges. The file detail endpoint returned 41 symbols for `src/flask/app.py`, and a matching ETag returned HTTP 304 with an empty body.
+
 ## Next step
 
-- P2-S10 exposes the saved graph and file details through the API.
+- P2-S11 connects the frontend to analysis submission, progress, and the saved graph.
 
 ## Known issues and tech debt
 

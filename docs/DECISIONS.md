@@ -189,3 +189,11 @@ Save files, symbols, edges, and the `complete` status in one PostgreSQL transact
 The worker commits each stage to PostgreSQL before publishing to a Redis channel for that analysis. Parsing saves the file data and `linking` checkpoint in one transaction. A second transaction saves the graph and `complete` together.
 
 The authenticated SSE endpoint subscribes before refreshing the current stage. Redis notifications prompt a PostgreSQL read, and a check every 10 seconds covers missed notifications. A reconnect starts from the saved stage. The stream closes at `complete` or `failed` and releases its subscription on disconnect.
+
+## ADR-026: Bound graph reads and revalidate cached snapshots
+
+**Status** Accepted
+
+Authenticated graph and file detail requests require a completed analysis. The graph matches the frontend's `RepoGraph` keys and includes symbol names and line ranges for search. File details include import references and symbol signatures for a file scoped to that analysis. New analyses record the branch used for SHA resolution. Legacy analyses return an empty branch string.
+
+The graph enforces limits on files, edges, symbols, and stored text. File details enforce symbol and text limits. Over-limit requests return HTTP 409 so callers receive a clear error rather than a partial graph. The graph uses a private, revalidated weak ETag derived from the analysis ID, commit SHA, and representation version. A matching request still checks the session, analysis status, and graph limits before returning HTTP 304.
