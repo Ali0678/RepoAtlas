@@ -5,12 +5,23 @@ from uuid import UUID
 
 from arq.connections import ArqRedis
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.v1.auth import CurrentUser, get_current_user, require_trusted_origin
-from app.schemas.analysis import AnalysisStatusResponse, CreateAnalysisRequest
+from app.schemas.analysis import (
+    AnalysisProgressEvent,
+    AnalysisStatusResponse,
+    CreateAnalysisRequest,
+)
 from app.services.analyses import create_or_get_analysis, get_analysis
+from app.services.analysis_progress import (
+    TERMINAL_STATUSES,
+    read_analysis_progress,
+    stream_analysis_progress,
+    subscribe_to_progress,
+)
 from app.services.github_repos import GitHubRepoError, resolve_repository
 
 router = APIRouter(prefix="/api/v1/analyses", tags=["analyses"])
@@ -71,3 +82,31 @@ async def get_analysis_status(
     if analysis is None:
         raise HTTPException(status_code=404, detail="Analysis not found")
     return AnalysisStatusResponse.model_validate(analysis)
+
+
+async def analysis_progress_feed(
+    request: Request, analysis_id: UUID
+) -> AsyncIterator[AsyncIterator[AnalysisProgressEvent]]:
+    sessions: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    initial = await read_analysis_progress(sessions, analysis_id)
+    if initial is None:
+        raise HTTPException(status_code=404, detail="Analysis not found")
+    if initial.status in TERMINAL_STATUSES:
+        yield stream_analysis_progress(sessions, initial, None)
+        return
+
+    redis: ArqRedis = request.app.state.redis_client
+    async with subscribe_to_progress(redis, analysis_id) as subscription:
+        yield stream_analysis_progress(sessions, initial, subscription)
+
+
+@router.get(
+    "/{analysis_id}/events",
+    response_class=EventSourceResponse,
+    dependencies=[Depends(get_current_user)],
+)
+async def get_analysis_events(
+    events: Annotated[AsyncIterator[AnalysisProgressEvent], Depends(analysis_progress_feed)],
+) -> AsyncIterator[ServerSentEvent]:
+    async for event in events:
+        yield ServerSentEvent(event="progress", data=event)

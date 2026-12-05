@@ -5,6 +5,7 @@ from typing import cast
 from uuid import UUID
 
 from arq.worker import Retry, Worker
+from redis.asyncio import Redis
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -19,16 +20,17 @@ MAX_JOB_TRIES = 5
 
 async def analyze_repository(ctx: dict[str, object], analysis_id: str) -> None:
     sessions = cast(async_sessionmaker[AsyncSession], ctx["session_factory"])
+    redis = cast(Redis, ctx["redis"])
     identifier = UUID(analysis_id)
     try:
-        await ingest_repository(sessions, identifier)
+        await ingest_repository(sessions, redis, identifier)
     except SQLAlchemyError:
         if cast(int, ctx["job_try"]) < MAX_JOB_TRIES:
             raise Retry(defer=5) from None
 
         message = "Could not store the repository analysis"
         try:
-            await fail_ingestion(sessions, identifier, message)
+            await fail_ingestion(sessions, redis, identifier, message)
         except SQLAlchemyError:
             logger.error("Could not record the failure for analysis %s", identifier)
         raise RepositoryIngestionError(message) from None

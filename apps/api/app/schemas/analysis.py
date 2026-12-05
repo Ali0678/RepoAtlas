@@ -15,3 +15,11 @@ class AnalysisStatusResponse(BaseModel):
     status: str
     stage: str
     error: str | None
+
+
+class AnalysisProgressEvent(BaseModel):
+    analysis_id: UUID
+    status: str
+    stage: str
+    percent: int | None = Field(ge=0, le=100)
+    message: str

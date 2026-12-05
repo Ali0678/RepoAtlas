@@ -5,12 +5,14 @@ from itertools import batched
 from pathlib import Path
 from uuid import UUID
 
+from redis.asyncio import Redis
 from sqlalchemy import delete, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.limits import ANALYSIS_TIMEOUT_SECONDS
 from app.db.models import Analysis, Edge, File, Repo, Symbol
+from app.services.analysis_progress import build_progress_event, publish_analysis_progress
 from app.services.graph.builder import DependencyGraph, GraphFile, build_dependency_graph
 from app.services.parsing.javascript import parse_javascript
 from app.services.parsing.python import parse_python
@@ -20,6 +22,7 @@ from app.services.repository_scan import RepositoryScanError, ScannedFile, scan_
 
 PARSE_BATCH_FILES = 16
 EDGE_BATCH_SIZE = 1_000
+PENDING_STAGES = ("queued", "cloning", "scanning", "scanned", "parsing", "parsed", "linking")
 
 
 class RepositoryIngestionError(Exception):
@@ -32,22 +35,27 @@ async def _lock_pending_analysis(session: AsyncSession, analysis_id: UUID) -> An
         .where(
             Analysis.id == analysis_id,
             Analysis.status.in_(("queued", "running")),
-            Analysis.stage.in_(("queued", "cloning", "scanning", "scanned", "parsing", "parsed")),
+            Analysis.stage.in_(PENDING_STAGES),
         )
         .with_for_update()
     )
 
 
 async def fail_ingestion(
-    sessions: async_sessionmaker[AsyncSession], analysis_id: UUID, message: str
+    sessions: async_sessionmaker[AsyncSession], redis: Redis, analysis_id: UUID, message: str
 ) -> None:
     async with sessions.begin() as session:
         analysis = await _lock_pending_analysis(session, analysis_id)
-        if analysis is not None:
-            analysis.status = "failed"
-            analysis.stage = "failed"
-            analysis.error = message
-            analysis.completed_at = datetime.now(UTC)
+        if analysis is None:
+            return
+        analysis.status = "failed"
+        analysis.stage = "failed"
+        analysis.error = message
+        analysis.completed_at = datetime.now(UTC)
+
+    await publish_analysis_progress(
+        redis, build_progress_event(analysis_id, "failed", "failed", message)
+    )
 
 
 async def _sync_inventory(
@@ -124,17 +132,16 @@ async def _write_graph(
         )
 
 
-async def _parse_and_link(
+async def _parse_snapshot(
     sessions: async_sessionmaker[AsyncSession],
     analysis_id: UUID,
     directory: Path,
     files: list[ScannedFile],
-) -> None:
-    # Commit the graph and the completed status together.
+) -> tuple[dict[str, UUID], list[GraphFile]] | None:
     async with sessions.begin() as session:
         analysis = await _lock_pending_analysis(session, analysis_id)
         if analysis is None:
-            return
+            return None
         file_ids = await _sync_inventory(session, analysis_id, files)
         await session.execute(
             delete(Symbol).where(
@@ -183,27 +190,61 @@ async def _parse_and_link(
                     file_updates.clear()
                     symbols.clear()
         await _write_parse_batch(session, file_updates, symbols)
-        graph = await asyncio.to_thread(build_dependency_graph, graph_files)
-        await _write_graph(session, analysis_id, file_ids, graph)
         analysis.stats = {
             **analysis.stats,
             "total_files": len(files),
             "total_symbols": symbol_count,
             "files_with_syntax_errors": syntax_error_count,
             "total_loc": total_loc,
+        }
+        analysis.stage = "linking"
+
+    return file_ids, graph_files
+
+
+async def _complete_analysis(
+    sessions: async_sessionmaker[AsyncSession],
+    analysis_id: UUID,
+    file_ids: dict[str, UUID],
+    graph: DependencyGraph,
+) -> bool:
+    # Commit the graph and the completed status together.
+    async with sessions.begin() as session:
+        analysis = await _lock_pending_analysis(session, analysis_id)
+        if analysis is None:
+            return False
+        await _write_graph(session, analysis_id, file_ids, graph)
+        analysis.stats = {
+            **analysis.stats,
             "total_edges": len(graph.edges),
             "unresolved_imports": graph.unresolved_imports,
         }
         analysis.status = "complete"
         analysis.stage = "complete"
         analysis.completed_at = datetime.now(UTC)
+    return True
 
 
-async def _analyze_snapshot(sessions: async_sessionmaker[AsyncSession], analysis_id: UUID) -> None:
+async def _set_running_stage(
+    sessions: async_sessionmaker[AsyncSession], redis: Redis, analysis_id: UUID, stage: str
+) -> bool:
     async with sessions.begin() as session:
         analysis = await _lock_pending_analysis(session, analysis_id)
         if analysis is None:
-            return
+            return False
+        analysis.stage = stage
+
+    await publish_analysis_progress(redis, build_progress_event(analysis_id, "running", stage))
+    return True
+
+
+async def _analyze_snapshot(
+    sessions: async_sessionmaker[AsyncSession], redis: Redis, analysis_id: UUID
+) -> bool:
+    async with sessions.begin() as session:
+        analysis = await _lock_pending_analysis(session, analysis_id)
+        if analysis is None:
+            return False
         repo = await session.get(Repo, analysis.repo_id)
         if repo is None:
             raise RepositoryIngestionError("Analysis repository was not found")
@@ -212,27 +253,29 @@ async def _analyze_snapshot(sessions: async_sessionmaker[AsyncSession], analysis
         analysis.stage = "cloning"
         analysis.error = None
 
-    # Commit stage changes before Git I/O so we don't hold database locks during the fetch.
+    await publish_analysis_progress(redis, build_progress_event(analysis_id, "running", "cloning"))
     async with clone_repository(repo_url, commit_sha) as directory:
-        async with sessions.begin() as session:
-            analysis = await _lock_pending_analysis(session, analysis_id)
-            if analysis is None:
-                return
-            analysis.stage = "scanning"
+        if not await _set_running_stage(sessions, redis, analysis_id, "scanning"):
+            return False
         files = await scan_repository(directory)
+        if not await _set_running_stage(sessions, redis, analysis_id, "parsing"):
+            return False
+        parsed = await _parse_snapshot(sessions, analysis_id, directory, files)
+    if parsed is None:
+        return False
 
-        async with sessions.begin() as session:
-            analysis = await _lock_pending_analysis(session, analysis_id)
-            if analysis is None:
-                return
-            analysis.stage = "parsing"
-        await _parse_and_link(sessions, analysis_id, directory, files)
+    file_ids, graph_files = parsed
+    await publish_analysis_progress(redis, build_progress_event(analysis_id, "running", "linking"))
+    graph = await asyncio.to_thread(build_dependency_graph, graph_files)
+    return await _complete_analysis(sessions, analysis_id, file_ids, graph)
 
 
-async def ingest_repository(sessions: async_sessionmaker[AsyncSession], analysis_id: UUID) -> None:
+async def ingest_repository(
+    sessions: async_sessionmaker[AsyncSession], redis: Redis, analysis_id: UUID
+) -> None:
     try:
         async with asyncio.timeout(ANALYSIS_TIMEOUT_SECONDS):
-            await _analyze_snapshot(sessions, analysis_id)
+            completed = await _analyze_snapshot(sessions, redis, analysis_id)
     except (
         RepositoryCloneError,
         RepositoryScanError,
@@ -245,7 +288,11 @@ async def ingest_repository(sessions: async_sessionmaker[AsyncSession], analysis
     except OSError:
         message = "Could not access temporary repository storage"
     else:
+        if completed:
+            await publish_analysis_progress(
+                redis, build_progress_event(analysis_id, "complete", "complete")
+            )
         return
 
-    await fail_ingestion(sessions, analysis_id, message)
+    await fail_ingestion(sessions, redis, analysis_id, message)
     raise RepositoryIngestionError(message)

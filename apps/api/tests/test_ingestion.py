@@ -7,7 +7,7 @@ from functools import partial
 from pathlib import Path
 from random import Random
 from tempfile import TemporaryDirectory
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from arq.connections import ArqRedis
@@ -18,7 +18,9 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.core.limits import MAX_SOURCE_FILE_BYTES
 from app.db.models import Analysis, Edge, File, Repo, Symbol
 from app.db.session import create_database_engine
+from app.schemas.analysis import AnalysisProgressEvent
 from app.services import repository_clone
+from app.services.analysis_progress import progress_channel
 from app.services.repository_blobs import RepositoryBlobError, read_repository_blobs
 from app.services.repository_clone import RepositoryCloneError, clone_repository
 from app.services.repository_scan import RepositoryScanError, scan_repository
@@ -210,14 +212,36 @@ async def test_arq_saves_completed_dependency_graph(snapshot: LocalSnapshot, sta
             ctx={"session_factory": sessions},
         )
         try:
-            for analysis in (resumed, missing):
-                job_id = str(analysis.id)
-                job = await queue.enqueue_job(
-                    "analyze_repository", job_id, _queue_name=queue_name, _job_id=job_id
-                )
-                assert job is not None
-            async with asyncio.timeout(15):
-                await consumer.async_run()
+            async with queue.pubsub() as progress:
+                await progress.subscribe(progress_channel(resumed.id), progress_channel(missing.id))
+                async with asyncio.timeout(5):
+                    for _ in range(2):
+                        confirmation = await progress.get_message(timeout=None)
+                        assert confirmation["type"] == "subscribe"
+
+                for analysis in (resumed, missing):
+                    job_id = str(analysis.id)
+                    job = await queue.enqueue_job(
+                        "analyze_repository", job_id, _queue_name=queue_name, _job_id=job_id
+                    )
+                    assert job is not None
+                async with asyncio.timeout(15):
+                    await consumer.async_run()
+
+                stages: dict[UUID, list[str]] = {resumed.id: [], missing.id: []}
+                async with asyncio.timeout(5):
+                    for _ in range(7):
+                        notification = await progress.get_message(timeout=None)
+                        event = AnalysisProgressEvent.model_validate_json(notification["data"])
+                        stages[event.analysis_id].append(event.stage)
+                assert stages[resumed.id] == [
+                    "cloning",
+                    "scanning",
+                    "parsing",
+                    "linking",
+                    "complete",
+                ]
+                assert stages[missing.id] == ["cloning", "failed"]
         finally:
             await consumer.close()
 
@@ -283,7 +307,9 @@ async def test_arq_saves_completed_dependency_graph(snapshot: LocalSnapshot, sta
                 ("View", "function", 3),
             }
 
-        await analyze_repository({"session_factory": sessions, "job_try": 2}, str(resumed.id))
+        await analyze_repository(
+            {"session_factory": sessions, "redis": queue, "job_try": 2}, str(resumed.id)
+        )
         async with sessions() as session:
             ids = await session.scalars(select(File.id).where(File.analysis_id == resumed.id))
             assert set(ids) == {file.id for file in files}
