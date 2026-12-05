@@ -3,17 +3,48 @@ import signal
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
 
 import pytest
 from arq.connections import ArqRedis
-from arq.worker import Worker
+from arq.worker import Retry, Worker
 from httpx import ASGITransport, AsyncClient
 from redis.asyncio import Redis
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app import main as api_main
 from app.core.config import Settings
+from app.services.ingestion import RepositoryIngestionError
 from app.workers import main as worker
+
+
+@pytest.mark.parametrize("last_attempt", [False, True])
+async def test_database_failure_retries_until_attempts_are_exhausted(
+    monkeypatch: pytest.MonkeyPatch, last_attempt: bool
+) -> None:
+    ingest = AsyncMock(side_effect=SQLAlchemyError("temporary storage failure"))
+    record_failure = AsyncMock()
+    monkeypatch.setattr(worker, "ingest_repository", ingest)
+    monkeypatch.setattr(worker, "fail_ingestion", record_failure)
+    analysis_id = uuid4()
+    sessions, redis = object(), object()
+    attempt = worker.MAX_JOB_TRIES if last_attempt else 1
+    context = {"session_factory": sessions, "redis": redis, "job_try": attempt}
+    if last_attempt:
+        with pytest.raises(
+            RepositoryIngestionError, match="Could not store the repository analysis"
+        ):
+            await worker.analyze_repository(context, str(analysis_id))
+        record_failure.assert_awaited_once_with(
+            sessions, redis, analysis_id, "Could not store the repository analysis"
+        )
+    else:
+        with pytest.raises(Retry) as error:
+            await worker.analyze_repository(context, str(analysis_id))
+        assert error.value.defer_score == 5_000
+        record_failure.assert_not_awaited()
+    ingest.assert_awaited_once_with(sessions, redis, analysis_id)
 
 
 @pytest.mark.parametrize("fails", [False, True])

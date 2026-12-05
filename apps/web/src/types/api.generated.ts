@@ -558,6 +558,14 @@ export interface operations {
           "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
+      /** @description Submission rate or active analysis limit reached */
+      429: {
+        headers: {
+          "Retry-After"?: number;
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   get_analysis_status_api_v1_analyses__analysis_id__get: {

@@ -159,7 +159,7 @@ async def test_cleanup_after_clone_timeout(
     assert not list(snapshot.work_directory.iterdir())
 
 
-@pytest.mark.parametrize("stage", ["queued", "scanned", "parsed"])
+@pytest.mark.parametrize("stage", ["queued", "scanned", "parsed", "linking"])
 async def test_arq_saves_completed_dependency_graph(snapshot: LocalSnapshot, stage: str) -> None:
     database_url = os.environ.get("REPOATLAS_TEST_DATABASE_URL")
     redis_url = os.environ.get("REPOATLAS_TEST_REDIS_URL")

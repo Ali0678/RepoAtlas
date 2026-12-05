@@ -17,7 +17,12 @@ from app.schemas.analysis import (
     CreateAnalysisRequest,
 )
 from app.schemas.graph import FileDetail, RepoGraph
-from app.services.analyses import create_or_get_analysis, get_analysis
+from app.services.analyses import (
+    ActiveAnalysisLimitReached,
+    AnalysisSubmitterMissing,
+    create_or_get_analysis,
+    get_analysis,
+)
 from app.services.analysis_graph import (
     GraphTooLargeError,
     check_analysis_graph_limits,
@@ -31,6 +36,7 @@ from app.services.analysis_progress import (
     subscribe_to_progress,
 )
 from app.services.github_repos import GitHubRepoError, resolve_repository
+from app.services.rate_limits import SubmissionRateExceeded, enforce_submission_rate
 
 router = APIRouter(prefix="/api/v1/analyses", tags=["analyses"])
 
@@ -44,7 +50,13 @@ async def analysis_session(request: Request) -> AsyncIterator[AsyncSession]:
 @router.post(
     "",
     status_code=202,
-    responses={200: {"model": AnalysisStatusResponse}},
+    responses={
+        200: {"model": AnalysisStatusResponse},
+        429: {
+            "description": "Submission rate or active analysis limit reached",
+            "headers": {"Retry-After": {"schema": {"type": "integer"}}},
+        },
+    },
     dependencies=[Depends(require_trusted_origin)],
 )
 async def submit_analysis(
@@ -54,17 +66,41 @@ async def submit_analysis(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(analysis_session)],
 ) -> AnalysisStatusResponse:
+    queue: ArqRedis = request.app.state.redis_client
+    client_host = request.client.host if request.client is not None else None
+    try:
+        async with asyncio.timeout(2):
+            await enforce_submission_rate(queue, user.id, client_host)
+    except SubmissionRateExceeded as error:
+        raise HTTPException(
+            status_code=429,
+            detail=str(error),
+            headers={**AUTH_HEADERS, "Retry-After": str(error.retry_after)},
+        ) from error
+    except RedisError, TimeoutError:
+        raise HTTPException(
+            status_code=503,
+            detail="Analysis submissions are temporarily unavailable.",
+            headers=AUTH_HEADERS,
+        ) from None
+
     try:
         repository = await resolve_repository(body.repo_url)
     except GitHubRepoError as error:
         raise HTTPException(status_code=error.status_code, detail=str(error)) from error
 
-    analysis = await create_or_get_analysis(session, repository, user.id)
+    try:
+        analysis = await create_or_get_analysis(session, repository, user.id)
+    except ActiveAnalysisLimitReached as error:
+        raise HTTPException(status_code=429, detail=str(error), headers=AUTH_HEADERS) from error
+    except AnalysisSubmitterMissing:
+        raise HTTPException(
+            status_code=401, detail="Sign in required", headers=AUTH_HEADERS
+        ) from None
     resume_job = None
     if analysis.status == "running":
         resume_job = {"scanned": "parse", "parsed": "graph"}.get(analysis.stage)
     if analysis.status == "queued" or resume_job is not None:
-        queue: ArqRedis = request.app.state.redis_client
         analysis_id = str(analysis.id)
         # Older jobs may still have cached ARQ results under their original IDs.
         job_id = f"{analysis_id}:{resume_job}" if resume_job is not None else analysis_id

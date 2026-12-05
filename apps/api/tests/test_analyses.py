@@ -16,8 +16,9 @@ from app.api.v1.auth import CurrentUser, get_current_user
 from app.db.models import Analysis, Repo, User
 from app.db.session import create_database_engine
 from app.services import github_repos
-from app.services.analyses import create_or_get_analysis
+from app.services.analyses import ActiveAnalysisLimitReached, create_or_get_analysis
 from app.services.github_repos import GitHubRepoError, ResolvedRepository
+from app.services.rate_limits import SubmissionRateExceeded
 
 ANALYSES_PATH = "/api/v1/analyses"
 PUBLIC_URL = "https://github.com/pallets/flask"
@@ -102,6 +103,7 @@ def queued_analysis(application: FastAPI, monkeypatch: pytest.MonkeyPatch) -> An
     application.dependency_overrides[get_current_user] = lambda: user
     application.dependency_overrides[routes.analysis_session] = object
     application.state.redis_client = AsyncMock()
+    monkeypatch.setattr(routes, "enforce_submission_rate", AsyncMock())
     monkeypatch.setattr(
         routes,
         "resolve_repository",
@@ -134,6 +136,55 @@ async def test_queue_failure_can_retry_with_same_job_id(
     for call in enqueue.await_args_list:
         assert call.args == ("analyze_repository", job_id)
         assert call.kwargs == {"_job_id": job_id}
+
+
+@pytest.mark.parametrize(
+    ("failure", "status", "retry_after"),
+    [(SubmissionRateExceeded(25), 429, "25"), (ConnectionError(), 503, None)],
+)
+async def test_rate_check_precedes_github_and_queueing(
+    application: FastAPI,
+    queued_analysis: Analysis,
+    failure: Exception,
+    status: int,
+    retry_after: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    check = AsyncMock(side_effect=failure)
+    resolve = AsyncMock()
+    monkeypatch.setattr(routes, "enforce_submission_rate", check)
+    monkeypatch.setattr(routes, "resolve_repository", resolve)
+    async with browser(application) as client:
+        response = await client.post(
+            ANALYSES_PATH,
+            json={"repo_url": PUBLIC_URL},
+            headers={**TRUSTED_ORIGIN, "X-Forwarded-For": "192.0.2.1"},
+        )
+
+    assert response.status_code == status
+    assert response.headers.get("Retry-After") == retry_after
+    check.assert_awaited_once()
+    assert check.await_args is not None and check.await_args.args[2] == "127.0.0.1"
+    resolve.assert_not_awaited()
+    application.state.redis_client.enqueue_job.assert_not_awaited()
+
+
+async def test_active_limit_returns_conflict_with_admission(
+    application: FastAPI, queued_analysis: Analysis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        routes,
+        "create_or_get_analysis",
+        AsyncMock(side_effect=ActiveAnalysisLimitReached("Wait for an active analysis.")),
+    )
+    async with browser(application) as client:
+        response = await client.post(
+            ANALYSES_PATH, json={"repo_url": PUBLIC_URL}, headers=TRUSTED_ORIGIN
+        )
+
+    assert response.status_code == 429
+    assert response.json()["detail"] == "Wait for an active analysis."
+    application.state.redis_client.enqueue_job.assert_not_awaited()
 
 
 @pytest.mark.parametrize(("stage", "suffix"), [("scanned", "parse"), ("parsed", "graph")])
