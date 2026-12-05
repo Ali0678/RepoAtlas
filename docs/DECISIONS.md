@@ -197,3 +197,11 @@ The authenticated SSE endpoint subscribes before refreshing the current stage. R
 Authenticated graph and file detail requests require a completed analysis. The graph matches the frontend's `RepoGraph` keys and includes symbol names and line ranges for search. File details include import references and symbol signatures for a file scoped to that analysis. New analyses record the branch used for SHA resolution. Legacy analyses return an empty branch string.
 
 The graph enforces limits on files, edges, symbols, and stored text. File details enforce symbol and text limits. Over-limit requests return HTTP 409 so callers receive a clear error rather than a partial graph. The graph uses a private, revalidated weak ETag derived from the analysis ID, commit SHA, and representation version. A matching request still checks the session, analysis status, and graph limits before returning HTTP 304.
+
+## ADR-027: Key browser requests by analysis ID
+
+**Status** Accepted
+
+The browser uses generated OpenAPI types for JSON requests and TanStack Query for session, analysis, graph, and file data. The analysis ID in the workspace URL identifies the pinned snapshot and scopes progress and graph requests. The selected file ID further scopes the file detail request. Changing analyses resets graph selections, filters, and impact state.
+
+The browser subscribes to credentialed SSE while an analysis runs and checks its status every five seconds as a fallback. It closes the stream on a terminal event or when leaving the analysis. The saved graph uses the existing canvas and reverse dependency traversal. The release workspace has no mock chat entry points.

@@ -150,8 +150,10 @@ API_ORIGIN=http://localhost:8000
 |---|---|---|
 | Node.js | 22.23.1 | P0-S01 |
 | pnpm | 12.11.2 | P0-S01 |
-| Next.js | 16.4.0 | P0-S02 |
+| Next.js | 16.5.0 | P2-S11 |
 | React | 19.3.0 | P0-S02 |
+| TanStack Query | 5.108.4 | P2-S11 |
+| openapi-typescript | 7.13.0 | P2-S11 |
 | Tailwind CSS | 4.3.3 | P0-S02 |
 | sigma | 3.0.3 | P1-S03 |
 | graphology | 0.26.0 | P1-S03 |

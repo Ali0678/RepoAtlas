@@ -5,8 +5,8 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 ## Current status
 
 - Phase: 2 (Backend and ingestion); Phase 1 complete, confirmed by Ali
-- Current step: P2-S11 (brief pending)
-- Last completed step: P2-S10
+- Current step: P2-S12 (brief pending)
+- Last completed step: P2-S11
 - Last updated: 2026-12-05
 
 ## Environment facts
@@ -57,6 +57,7 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 | P2-S08 | 2026-12-01 | Worker saves weighted import edges, file metrics, and directory clusters before completing the analysis | 1360d81 |
 | P2-S09 | 2026-12-05 | Worker publishes progress through Redis and the authenticated API streams updates over SSE | e6e2039 |
 | P2-S10 | 2026-12-05 | Authenticated API serves bounded dependency graphs and file details with conditional graph caching | 9046bbd |
+| P2-S11 | 2026-12-05 | The browser submits real analyses, streams progress, and renders saved graphs with file details and impact traversal | 95b71f6 |
 
 ## Visual redesign (2026-11-09)
 
@@ -86,6 +87,7 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 - ADR-024 records snapshot-based import resolution and atomic graph completion.
 - ADR-025 records the progress stream and its PostgreSQL fallback.
 - ADR-026 records graph and file endpoint limits and cache validation.
+- ADR-027 records how the frontend tracks an analysis and recovers from missed progress events.
 
 ## P2-S04/P2-S05 verification (2026-11-20)
 
@@ -117,15 +119,20 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 - All 134 API tests passed with disposable PostgreSQL and Redis. Ruff, formatting, strict mypy, and the Alembic schema check passed. Migration 0003 preserved an existing analysis through upgrade, downgrade, and re-upgrade.
 - A fresh Flask analysis returned 83 nodes and 176 edges. The file detail endpoint returned 41 symbols for `src/flask/app.py`, and a matching ETag returned HTTP 304 with an empty body.
 
+## P2-S11 verification (2026-12-05)
+
+- Frontend lint, type checking, 59 Vitest tests, both Chromium tests, and the production build passed. The build passed after updating Next.js from 16.4.0 to 16.5.0.
+- Chromium submitted Flask using the real API and a seeded test session, received live progress, rendered the finished graph, and highlighted 63 files that depend on `src/flask/helpers.py` within two hops. The Chromium fixture also verified file signatures from the details endpoint.
+
 ## Next step
 
-- P2-S11 connects the frontend to analysis submission, progress, and the saved graph.
+- P2-S12 adds rate limiting, concurrency limits, failure-path coverage, and CI for the API and frontend.
 
 ## Known issues and tech debt
 
 - Ali confirmed frontend verification and authorized closing S12/S13. Earlier build and installation blockers are historical; the WebGL import and esbuild permission fixes are implemented.
 - The saved Lighthouse report records 100/100 accessibility for `/explore` on 2026-11-09. The recorded desktop smoke-test demo is in `docs/artifacts/frontend-demo.webm`.
-- Existing architecture gaps outside S12/S13 remain: component-effect graph fetching (TanStack Query planned in P2-S11), timed layout stop without position caching.
+- The graph layout stops on a timer. Position caching remains open.
 
 
 ## Metrics log (real numbers for resume and README)

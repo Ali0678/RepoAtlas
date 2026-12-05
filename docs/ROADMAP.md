@@ -100,7 +100,7 @@ Teach in this phase: async Python, FastAPI dependency injection, SQLAlchemy 2 as
 - [x] **P2-S10 Graph endpoint**
   `GET /analyses/{id}/graph` and file detail endpoint, size-aware, cacheable by SHA.
   DoD: response matches the frontend `RepoGraph` type.
-- [ ] **P2-S11 Connect frontend to API**
+- [x] **P2-S11 Connect frontend to API**
   Generate TS types from OpenAPI, TanStack Query hooks, submit flow with live progress, replace the mock graph source, and run the existing file-level impact traversal on the real graph. Remove mock chat and AI entry points from the release UI.
   DoD: paste a real repo URL, watch progress, explore the real graph, and highlight a file's dependents.
 - [ ] **P2-S12 Hardening and CI**
