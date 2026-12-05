@@ -4,9 +4,9 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 
 ## Current status
 
-- Phase: 2 (Backend and ingestion); Phase 1 complete, confirmed by Ali
-- Current step: P2-S12 (brief pending)
-- Last completed step: P2-S11
+- Phase: 4 (Polish and ship); Phases 1 and 2 complete, Phase 3 deferred
+- Current step: P4-S01 (optional; brief pending)
+- Last completed step: P2-S12
 - Last updated: 2026-12-05
 
 ## Environment facts
@@ -58,6 +58,7 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 | P2-S09 | 2026-12-05 | Worker publishes progress through Redis and the authenticated API streams updates over SSE | e6e2039 |
 | P2-S10 | 2026-12-05 | Authenticated API serves bounded dependency graphs and file details with conditional graph caching | 9046bbd |
 | P2-S11 | 2026-12-05 | The browser submits real analyses, streams progress, and renders saved graphs with file details and impact traversal | 95b71f6 |
+| P2-S12 | 2026-12-05 | Enforce submission and active-analysis limits, cover failure paths, and run API and web CI | b14c3c7 |
 
 ## Visual redesign (2026-11-09)
 
@@ -88,6 +89,7 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 - ADR-025 records the progress stream and its PostgreSQL fallback.
 - ADR-026 records graph and file endpoint limits and cache validation.
 - ADR-027 records how the frontend tracks an analysis and recovers from missed progress events.
+- ADR-028 records rate limiting and transaction-based admission.
 
 ## P2-S04/P2-S05 verification (2026-11-20)
 
@@ -124,9 +126,14 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 - Frontend lint, type checking, 59 Vitest tests, both Chromium tests, and the production build passed. The build passed after updating Next.js from 16.4.0 to 16.5.0.
 - Chromium submitted Flask using the real API and a seeded test session, received live progress, rendered the finished graph, and highlighted 63 files that depend on `src/flask/helpers.py` within two hops. The Chromium fixture also verified file signatures from the details endpoint.
 
+## P2-S12 verification (2026-12-05)
+
+- All 142 API tests passed with disposable PostgreSQL and Redis. Ruff, formatting, strict mypy, and the migration round trip passed. Tests cover the Redis request budgets, concurrent admission, duplicate or failed queue submissions, and retries from unfinished worker stages.
+- Frontend lint, type checking, 59 unit tests, the production build, and both Chromium tests passed locally. The CI workflow runs the same API and web checks on GitHub Actions.
+
 ## Next step
 
-- P2-S12 adds rate limiting, concurrency limits, failure-path coverage, and CI for the API and frontend.
+- P4-S01 is optional incremental re-indexing. P4-S02 is history depth and churn.
 
 ## Known issues and tech debt
 

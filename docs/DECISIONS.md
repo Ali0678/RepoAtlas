@@ -205,3 +205,11 @@ The graph enforces limits on files, edges, symbols, and stored text. File detail
 The browser uses generated OpenAPI types for JSON requests and TanStack Query for session, analysis, graph, and file data. The analysis ID in the workspace URL identifies the pinned snapshot and scopes progress and graph requests. The selected file ID further scopes the file detail request. Changing analyses resets graph selections, filters, and impact state.
 
 The browser subscribes to credentialed SSE while an analysis runs and checks its status every five seconds as a fallback. It closes the stream on a terminal event or when leaving the analysis. The saved graph uses the existing canvas and reverse dependency traversal. The release workspace has no mock chat entry points.
+
+## ADR-028: Limit submission rate and serialize new analysis admission
+
+**Status** Accepted
+
+Signed-in analysis submissions use two Redis counters, one for the account and one for the server-provided client IP. Each counter expires 60 seconds after its first request. A Redis transaction increments the counters and sets the initial expiry together. Exceeding a rate limit returns 429 with `Retry-After`. If Redis cannot check the rate, submissions return 503 before calling GitHub.
+
+PostgreSQL locks the submitter's user row before checking the active analysis count and inserting a new snapshot. The limit is two queued or running analyses created by that user. A duplicate snapshot still returns the existing analysis, and the same ARQ job ID can retry a failed enqueue. A composite index supports the count, and terminal analyses release their slots.

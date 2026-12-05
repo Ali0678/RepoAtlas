@@ -144,7 +144,9 @@ Use fixture repositories with known imports to check graph edges and impact trav
 | Files parsed per analysis | 5,000 |
 | Single file size parsed | 1 MB |
 | Analysis total timeout | 5 min |
-| Concurrent analyses per user | 2 |
+| Queued or running analyses created per user | 2 |
+| Analysis submissions per user | 10 per 60 seconds |
+| Analysis submissions per client IP | 60 per 60 seconds |
 
 The worker skips individual source files over the single-file limit. Exceeding the clone size, eligible file count, or ingestion time limit sets a clear `failed` status with a human-readable reason.
 
@@ -155,7 +157,7 @@ The worker skips individual source files over the single-file limit. Exceeding t
 - Clone into an isolated temporary directory, delete after parsing. Disable git hooks and submodule recursion. Pass arguments as a list, never through a shell.
 - Session cookie: httpOnly, secure in production, SameSite set deliberately. CSRF protection on state-changing routes.
 - Secrets only from environment variables. Never log tokens or repository contents at info level.
-- Rate limit by user and by IP using Redis counters.
+- Rate limit signed-in analysis submissions by user and client IP before contacting GitHub. The API uses the client address supplied by the server. Configure trusted proxy addresses at the server when deploying behind a proxy.
 
 ## 11. Caching
 
@@ -170,10 +172,10 @@ The worker skips individual source files over the single-file limit. Exceeding t
 
 | Failure | Handling |
 |---|---|
-| Worker crashes mid-job | Job is retried by ARQ. Pipeline stages are idempotent and clear partial rows for the analysis before rewriting. |
+| Worker crashes mid-job | ARQ can redeliver jobs retained in Redis. The worker can restart from an unfinished stage, including `linking`, and repeats preserve completed graphs. If the queue is lost or a process is killed on every attempt, operators must reconcile abandoned analyses. |
 | Clone fails or times out | Analysis marked `failed` with reason. No retry for permanent errors (404, too large). |
 | Duplicate submissions | A unique constraint on `(repo_id, commit_sha)` reuses the analysis row. A queued row can be submitted again after an enqueue failure. The API uses its analysis ID as the ARQ job ID to deduplicate enqueue attempts. |
-| Redis unavailable | API returns 503 for job-dependent routes. Reads from Postgres still work. |
+| Redis unavailable | New authenticated requests can return 503 because Redis holds sessions, rate counters, and the queue. Open progress streams can refresh from PostgreSQL. A queued row can be submitted again after an enqueue failure. |
 
 ## 14. Scaling story (interview material)
 

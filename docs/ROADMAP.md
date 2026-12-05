@@ -103,7 +103,7 @@ Teach in this phase: async Python, FastAPI dependency injection, SQLAlchemy 2 as
 - [x] **P2-S11 Connect frontend to API**
   Generate TS types from OpenAPI, TanStack Query hooks, submit flow with live progress, replace the mock graph source, and run the existing file-level impact traversal on the real graph. Remove mock chat and AI entry points from the release UI.
   DoD: paste a real repo URL, watch progress, explore the real graph, and highlight a file's dependents.
-- [ ] **P2-S12 Hardening and CI**
+- [x] **P2-S12 Hardening and CI**
   Rate limiting, concurrency caps, failure-path tests, GitHub Actions for web and api.
   DoD: CI green on both apps, failure modes from `ARCHITECTURE.md` section 13 each have a test or documented rationale.
 
