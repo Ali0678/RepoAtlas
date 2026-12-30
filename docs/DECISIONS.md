@@ -85,12 +85,13 @@ Decision: Nodes are files, edges are imports. Symbols are stored per file for se
 Alternatives: Symbol-level call graph (stretch goal).
 Consequences: Impact analysis is file-level in the MVP. Symbol-level caller lookup is heuristic and labeled approximate.
 
-## ADR-011: Embedding model
-Status: Proposed (decide in P3-S01)
-Context: Anthropic does not provide an embedding model. Need one that handles code reasonably, with a fixed dimension.
-Decision: To be made in P3-S01 after comparing options on cost, quality on code, dimension, and latency. Default candidate: a local open-source embedding model.
-Alternatives: Voyage AI, OpenAI embeddings, other hosted providers.
-Consequences: The vector dimension in the `chunks` table depends on this. Changing models later requires re-embedding.
+## ADR-011: Local Qwen3 embeddings through Ollama
+
+**Status** Accepted in P3-S01
+
+Use [Qwen3 Embedding 0.6B](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B) through [Ollama](https://docs.ollama.com/api/embed). Store 1,024 dimensions and re-index if the model changes. Send raw code in batches of up to eight with truncation disabled. Use the model's retrieval instruction for questions in P3-S02.
+
+Local inference keeps code on the host and avoids API fees. It requires a running model server and latency depends on available hardware. [Voyage Code 3](https://docs.voyageai.com/docs/embeddings) specializes in code retrieval and defaults to the same dimension, but adds network latency, credentials and [usage charges](https://docs.voyageai.com/docs/pricing). Compare retrieval quality on project questions in P3-S09.
 
 ## ADR-012: Authentication with GitHub OAuth and Redis-backed sessions
 Status: Accepted (initial)
@@ -162,7 +163,7 @@ The worker replaces the inventory and sets the `scanned` checkpoint in one Postg
 
 ## ADR-022: Ship repository exploration before AI integration
 
-**Status** Accepted
+**Status** Superseded by ADR-029 for the release sequence
 
 Ali reduced the release scope on 2026-11-28. Ship public GitHub ingestion, the interactive dependency graph, file and symbol search, file-level impact analysis, and the public gallery. Reuse the frontend's reverse dependency traversal on the real graph in P2-S11.
 
@@ -213,3 +214,11 @@ The browser subscribes to credentialed SSE while an analysis runs and checks its
 Signed-in analysis submissions use two Redis counters, one for the account and one for the server-provided client IP. Each counter expires 60 seconds after its first request. A Redis transaction increments the counters and sets the initial expiry together. Exceeding a rate limit returns 429 with `Retry-After`. If Redis cannot check the rate, submissions return 503 before calling GitHub.
 
 PostgreSQL locks the submitter's user row before checking the active analysis count and inserting a new snapshot. The limit is two queued or running analyses created by that user. A duplicate snapshot still returns the existing analysis, and the same ARQ job ID can retry a failed enqueue. A composite index supports the count, and terminal analyses release their slots.
+
+## ADR-029: Restore Phase 3 before release polish
+
+**Status** Accepted
+
+Ali restored P3-S01 through P3-S10 ahead of Phase 4. Start with searchable source chunks and embeddings. Use PostgreSQL with pgvector for the AI layer as described in ADR-005. P3-S01 records the embedding model choice in ADR-011.
+
+Build on the existing graph, progress stream, and browser impact traversal. Phase 3 adds grounded answers and citations for public GitHub snapshots. Analyzed repository code remains read-only data.

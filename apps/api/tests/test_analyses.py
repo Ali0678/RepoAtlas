@@ -217,6 +217,7 @@ async def test_existing_analysis_is_reused_without_enqueueing(
 ) -> None:
     queued_analysis.status = status
     queued_analysis.stage = stage
+    queued_analysis.stats = {"total_chunks": 0}
     async with browser(application) as client:
         result = await client.post(
             ANALYSES_PATH, json={"repo_url": PUBLIC_URL}, headers=TRUSTED_ORIGIN
@@ -274,3 +275,20 @@ async def test_postgres_reuses_concurrent_submissions() -> None:
                 await session.execute(delete(User).where(User.id == user.id))
         finally:
             await engine.dispose()
+
+
+async def test_unindexed_graph_survives_queue_failure(
+    application: FastAPI, queued_analysis: Analysis
+) -> None:
+    queued_analysis.status = queued_analysis.stage = "complete"
+    queued_analysis.stats = {}
+    enqueue = application.state.redis_client.enqueue_job
+    enqueue.side_effect = ConnectionError()
+    async with browser(application) as client:
+        result = await client.post(
+            ANALYSES_PATH, json={"repo_url": PUBLIC_URL}, headers=TRUSTED_ORIGIN
+        )
+    assert result.status_code == 200
+    enqueue.assert_awaited_once_with(
+        "index_repository", str(queued_analysis.id), _job_id=f"{queued_analysis.id}:index"
+    )

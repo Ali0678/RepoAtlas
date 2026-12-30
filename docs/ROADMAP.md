@@ -107,9 +107,40 @@ Teach in this phase: async Python, FastAPI dependency injection, SQLAlchemy 2 as
   Rate limiting, concurrency caps, failure-path tests, GitHub Actions for web and api.
   DoD: CI green on both apps, failure modes from `ARCHITECTURE.md` section 13 each have a test or documented rationale.
 
-## Phase 3: Deferred AI integration
+## Phase 3: AI layer (about 3 weeks)
 
-P3-S01 through P3-S10 are out of scope for the current release. Proceed from Phase 2 to Phase 4. File-level impact analysis stays in P2-S11. See ADR-022.
+Teach in this phase: embeddings, chunking strategy, hybrid search, RRF, prompt design for grounded answers, structured outputs, tool use, agents, evals, LLM cost and latency.
+
+- [ ] **P3-S01 Chunking and embeddings**
+  Chunk by symbol, choose embedding model (ADR-011), pgvector index, `chunks` migration, embedding stage in the worker.
+  DoD: chunks stored with vectors and `tsvector`, re-running the stage is idempotent.
+- [ ] **P3-S02 Hybrid retrieval**
+  Full-text plus vector plus RRF, as a service with a clean interface.
+  DoD: unit tests for RRF, a manual retrieval check on a known repo.
+- [ ] **P3-S03 Reranking (measured)**
+  Add a rerank step behind a flag. Keep it only if the eval shows a gain (decided after P3-S09).
+  DoD: flag works, comparison recorded in an ADR.
+- [ ] **P3-S04 Grounded Q&A endpoint**
+  Prompt with delimited context, streamed answer over SSE-over-POST, citation markers, server-side citation validation.
+  DoD: answers stream, invalid citations are dropped and logged, tests cover validation.
+- [ ] **P3-S05 Frontend citations**
+  Replace the mock chat with the real endpoint, citation chips highlight real nodes.
+  DoD: asking a real question highlights the cited files on the map.
+- [ ] **P3-S06 Summaries and overview**
+  Per-module and repo-level summaries generated with the smaller model, cached per analysis.
+  DoD: overview panel renders from cached summaries, regeneration only on new SHA.
+- [ ] **P3-S07 Agent tools and loop**
+  Read-only tools, bounded loop, logging of every tool call.
+  DoD: a multi-hop question is answered using tools, iteration cap enforced by a test.
+- [ ] **P3-S08 Impact analysis endpoint**
+  Add a reverse BFS endpoint and AI risk explanation using the saved dependency graph. Preserve the client-side traversal shipped in P2-S11.
+  DoD: endpoint results match a hand-checked fixture and the UI can show the explanation alongside the depth rings.
+- [ ] **P3-S09 Eval harness**
+  Dataset format, 3 pinned repos, 40 or more questions, metrics script, results table.
+  DoD: `python evals/run_eval.py` prints recall@k, citation precision, correctness, latency, cost, and stores an `eval_runs` row.
+- [ ] **P3-S10 LLM observability and cost**
+  Per-call usage logging, daily caps, answer cache, optional tracing tool.
+  DoD: cost per query visible, caps enforced by a test.
 
 ## Phase 4: Polish and ship (about 2 weeks)
 

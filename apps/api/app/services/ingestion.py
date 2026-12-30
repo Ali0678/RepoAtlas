@@ -272,7 +272,7 @@ async def _analyze_snapshot(
 
 async def ingest_repository(
     sessions: async_sessionmaker[AsyncSession], redis: Redis, analysis_id: UUID
-) -> None:
+) -> bool:
     try:
         async with asyncio.timeout(ANALYSIS_TIMEOUT_SECONDS):
             completed = await _analyze_snapshot(sessions, redis, analysis_id)
@@ -292,7 +292,7 @@ async def ingest_repository(
             await publish_analysis_progress(
                 redis, build_progress_event(analysis_id, "complete", "complete")
             )
-        return
+        return completed
 
     await fail_ingestion(sessions, redis, analysis_id, message)
     raise RepositoryIngestionError(message)

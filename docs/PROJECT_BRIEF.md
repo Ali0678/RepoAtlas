@@ -23,6 +23,7 @@ Developers joining or auditing an unfamiliar repository spend hours reading file
 4. **Impact analysis**: select a file and see its dependents highlighted by depth.
 5. **Public gallery**: 5 to 8 pre-analyzed public repositories, viewable without login.
 6. **Auth**: GitHub OAuth for submitting repositories.
+7. **Code Q&A**: ask about a public repository snapshot and follow citations to the relevant files and lines. See Phase 3 in the roadmap.
 
 ## Stretch features (only after MVP is deployed)
 
@@ -35,7 +36,7 @@ Developers joining or auditing an unfamiliar repository spend hours reading file
 
 ## Non-goals
 
-Private repositories, running or building analyzed code, code editing or PR generation, team features, billing, mobile app, AI integration, microservices, Kubernetes.
+Private repositories, running or building analyzed code, code editing or PR generation, team features, billing, mobile app, microservices, Kubernetes.
 
 ## 60-second demo script
 

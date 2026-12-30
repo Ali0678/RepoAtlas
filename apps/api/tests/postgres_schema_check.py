@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
 from app.db.base import Base
-from app.db.models import Analysis, Edge, File, Repo, Symbol, User
+from app.db.models import Analysis, Chunk, Edge, File, Repo, Symbol, User
 from app.db.session import create_database_engine
 
 
@@ -72,6 +72,36 @@ async def main() -> None:
                 Edge(analysis_id=first.id, source_file_id=source.id, target_file_id=other.id),
                 "23503",
             )
+
+            def chunk(file: File, ordinal: int) -> Chunk:
+                return Chunk(
+                    analysis_id=first.id,
+                    file_id=file.id,
+                    ordinal=ordinal,
+                    start_line=1,
+                    end_line=1,
+                    content="def login():" if ordinal == 0 else " return True",
+                    embedding=[float(1 - ordinal), float(ordinal)] + [0.0] * 1022,
+                )
+
+            login = chunk(source, 0)
+            session.add_all([login, chunk(source, 1)])
+            await session.flush()
+            await session.refresh(login)
+            assert len(login.embedding) == 1024
+            keyword = text(
+                "SELECT id FROM chunks WHERE analysis_id = :aid "
+                "AND search_vector @@ plainto_tsquery('simple', 'login')"
+            )
+            nearest = text(
+                "SELECT id FROM chunks WHERE analysis_id = :aid "
+                "ORDER BY embedding <=> :query LIMIT 1"
+            )
+            params = {"aid": first.id, "query": str(login.embedding)}
+            assert await session.scalar(keyword, params) == login.id
+            assert await session.scalar(nearest, params) == login.id
+            await expect_violation(session, chunk(source, 0), "23505")
+            await expect_violation(session, chunk(other, 0), "23503")
             await session.rollback()
     finally:
         await engine.dispose()

@@ -4,15 +4,21 @@ import signal
 from typing import cast
 from uuid import UUID
 
-from arq.worker import Retry, Worker
-from redis.asyncio import Redis
+import httpx
+from arq.connections import ArqRedis
+from arq.worker import Retry, Worker, func
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
 from app.core.connections import connected_services
 from app.core.limits import ANALYSIS_TIMEOUT_SECONDS
+from app.services.embeddings import EmbeddingError
+from app.services.indexing import build_index, enqueue_index
 from app.services.ingestion import RepositoryIngestionError, fail_ingestion, ingest_repository
+from app.services.repository_blobs import RepositoryBlobError
+from app.services.repository_clone import RepositoryCloneError
+from app.services.repository_scan import RepositoryScanError
 
 logger = logging.getLogger(__name__)
 MAX_JOB_TRIES = 5
@@ -20,10 +26,11 @@ MAX_JOB_TRIES = 5
 
 async def analyze_repository(ctx: dict[str, object], analysis_id: str) -> None:
     sessions = cast(async_sessionmaker[AsyncSession], ctx["session_factory"])
-    redis = cast(Redis, ctx["redis"])
+    redis = cast(ArqRedis, ctx["redis"])
     identifier = UUID(analysis_id)
     try:
-        await ingest_repository(sessions, redis, identifier)
+        if await ingest_repository(sessions, redis, identifier):
+            await enqueue_index(redis, identifier)
     except SQLAlchemyError:
         if cast(int, ctx["job_try"]) < MAX_JOB_TRIES:
             raise Retry(defer=5) from None
@@ -36,6 +43,32 @@ async def analyze_repository(ctx: dict[str, object], analysis_id: str) -> None:
         raise RepositoryIngestionError(message) from None
 
 
+async def index_repository(ctx: dict[str, object], analysis_id: str) -> None:
+    sessions = cast(async_sessionmaker[AsyncSession], ctx["session_factory"])
+    settings = cast(Settings, ctx["settings"])
+    try:
+        async with (
+            asyncio.timeout(ANALYSIS_TIMEOUT_SECONDS),
+            httpx.AsyncClient(timeout=60, trust_env=False) as client,
+        ):
+            await build_index(sessions, client, settings, UUID(analysis_id))
+    except (
+        EmbeddingError,
+        SQLAlchemyError,
+        OSError,
+        RepositoryCloneError,
+        RepositoryScanError,
+        RepositoryBlobError,
+    ) as error:
+        attempt = cast(int, ctx["job_try"])
+        logger.warning(
+            "Index attempt %s for %s failed (%s)", attempt, analysis_id, type(error).__name__
+        )
+        if attempt < MAX_JOB_TRIES:
+            raise Retry(defer=5 * attempt) from None
+        raise EmbeddingError("Indexing failed after retries") from None
+
+
 async def main() -> None:
     settings = Settings()
     stop_requested = asyncio.Event()
@@ -45,9 +78,9 @@ async def main() -> None:
     async with connected_services(settings) as (engine, redis_client):
         session_factory = async_sessionmaker(engine, expire_on_commit=False)
         worker = Worker(
-            functions=[analyze_repository],
+            functions=[analyze_repository, func(index_repository, keep_result=0)],
             redis_pool=redis_client,
-            ctx={"session_factory": session_factory},
+            ctx={"session_factory": session_factory, "settings": settings},
             max_jobs=2,
             max_tries=MAX_JOB_TRIES,
             # Allow the job to record a failure and clean up after its own deadline.

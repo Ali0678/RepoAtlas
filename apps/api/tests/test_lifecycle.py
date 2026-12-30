@@ -112,7 +112,7 @@ async def test_worker_shutdown_and_signal_cleanup(
 
     async def run_worker(consumer: Worker) -> None:
         assert consumer.pool is redis_client
-        assert list(consumer.functions) == ["analyze_repository"]
+        assert list(consumer.functions) == ["analyze_repository", "index_repository"]
         events.append("ready")
         ready.set()
         await asyncio.Future()

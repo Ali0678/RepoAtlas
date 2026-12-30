@@ -4,8 +4,8 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 
 ## Current status
 
-- Phase: 4 (Polish and ship); Phases 1 and 2 complete, Phase 3 deferred
-- Current step: P4-S01 (optional; brief pending)
+- Phase: 3 (AI integration); Phases 1 and 2 complete
+- Current step: P3-S01 (brief)
 - Last completed step: P2-S12
 - Last updated: 2026-12-05
 
@@ -83,7 +83,7 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 - ADR-019 records browser-bound OAuth and Redis session handling.
 - ADR-020 records analysis submission and queue retries keyed by analysis ID.
 - ADR-021 records pinned Git fetches, tree scanning, and the transactional inventory checkpoint.
-- ADR-022 defers Phase 3 and focuses the release on repository exploration and file-level impact.
+- ADR-022 records the earlier decision to defer Phase 3. ADR-029 restores Phase 3 before Phase 4.
 - ADR-023 records the file import format and the transactional parsing checkpoint.
 - ADR-024 records snapshot-based import resolution and atomic graph completion.
 - ADR-025 records the progress stream and its PostgreSQL fallback.
@@ -133,7 +133,7 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 
 ## Next step
 
-- P4-S01 is optional incremental re-indexing. P4-S02 is history depth and churn.
+- P3-S01 turns source from the pinned snapshot into searchable chunks and stores embeddings for retrieval.
 
 ## Known issues and tech debt
 

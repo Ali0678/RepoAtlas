@@ -36,6 +36,7 @@ from app.services.analysis_progress import (
     subscribe_to_progress,
 )
 from app.services.github_repos import GitHubRepoError, resolve_repository
+from app.services.indexing import enqueue_index
 from app.services.rate_limits import SubmissionRateExceeded, enforce_submission_rate
 
 router = APIRouter(prefix="/api/v1/analyses", tags=["analyses"])
@@ -113,6 +114,8 @@ async def submit_analysis(
             ) from error
     elif analysis.status in {"complete", "failed"}:
         response.status_code = 200
+        if analysis.status == "complete" and "total_chunks" not in analysis.stats:
+            await enqueue_index(queue, analysis.id)
 
     return AnalysisStatusResponse.model_validate(analysis)
 

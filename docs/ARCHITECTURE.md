@@ -10,6 +10,7 @@ flowchart LR
   API -->|enqueue job| R
   W[ARQ Worker] -->|dequeue| R
   W --> PG
+  W -->|source batches| O[Ollama]
   W -->|shallow clone| GH[GitHub]
   W -->|progress events| R
   R -->|pub/sub| API
@@ -72,7 +73,13 @@ P2-S06 saves the file inventory and its `scanned` checkpoint in one transaction.
 
 P2-S07 reads each source blob from the pinned snapshot by Git object ID. It saves the file inventory, import references, symbols, and `parsed` checkpoint in one transaction. Resubmitting a legacy `scanned` analysis schedules parsing with a separate ARQ job key and preserves its file IDs.
 
-### 3.2 Impact analysis
+### 3.2 Search indexing
+
+After graph completion the worker enqueues a second ARQ job keyed by analysis ID with an `:index` suffix. It fetches the pinned SHA again because the first job has already cleaned up its temporary Git directory. It uses saved symbol ranges, embeds up to eight chunks per request and commits each batch separately. A retry skips the saved prefix for each file. No transaction waits on Ollama.
+
+Graph completion and search readiness are independent. A verified count in `analyses.stats.total_chunks` means the index is ready, including zero for an empty snapshot. Retrieval must check this marker before reading chunks. Without it the index may be incomplete. Submitting that same snapshot again can enqueue missing work. Each attempt has a five-minute deadline and the worker allows up to five attempts.
+
+### 3.3 Impact analysis
 
 - Input: node (file) and depth N.
 - Computation: reverse BFS over import edges to depth N, returning dependents with their depth.
@@ -95,6 +102,10 @@ files(id, analysis_id, path, language, loc, complexity,
 
 symbols(id, file_id, name, kind, start_line, end_line, signature)
         index(file_id), index(name)
+
+chunks(id, analysis_id, file_id, ordinal, start_line, end_line, content,
+       embedding vector(1024), search_vector tsvector)
+       unique(analysis_id, file_id, ordinal), HNSW cosine and GIN text indexes
 
 edges(id, analysis_id, source_file_id, target_file_id, kind, weight)
       index(analysis_id, source_file_id), index(analysis_id, target_file_id)

@@ -184,3 +184,19 @@ P2-S02 clients: asyncpg 0.32.0, asyncpg-stubs 0.32.0, redis Python client 8.1.0.
 P2-S04 made httpx 0.28.1 a runtime dependency for GitHub OAuth. P2-S05 pins ARQ 0.28.0 and resolves the Python Redis client to 5.3.1 for ARQ compatibility.
 
 P2-S06 installs Git and TLS certificates in the backend image. The verified worker build used Git 2.47.3. ARQ 0.28.0 emits a deprecation warning when it calls the Redis client's legacy `close()` method during shutdown.
+
+P3-S01 verified Ollama 0.31.2 with qwen3-embedding:0.6b (local model ID ac6da0dfba84, 1,024 dimensions). Install with `ollama pull qwen3-embedding:0.6b`. From `apps/api`, run `RUN_OLLAMA_TEST=1 uv run pytest -q tests/test_embeddings.py` to include the live check. OLLAMA_URL defaults to the host loopback address. Containers need a reachable Ollama address.
+
+P3-S01 storage uses pgvector Python 0.5.1 and the PostgreSQL vector extension (verified with 0.8.7 on PostgreSQL 18). Migration 0005 requires permission to enable the extension if it is absent.
+
+### Compose embedding setup
+
+The Compose worker uses the internal Ollama service at `http://ollama:11434`. The service has a separate model volume and no published port. Install the model once per volume before indexing. The host installation and its loopback URL are for running Python outside Docker.
+
+```bash
+docker compose up -d postgres redis ollama
+docker compose exec ollama ollama pull qwen3-embedding:0.6b
+docker compose build worker
+docker compose run --rm --no-deps worker alembic upgrade head
+docker compose up -d api worker
+```

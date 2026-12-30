@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import subprocess
 from contextlib import aclosing
@@ -9,22 +10,24 @@ from random import Random
 from tempfile import TemporaryDirectory
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 from arq.connections import ArqRedis
 from arq.worker import Worker
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.core.config import Settings
 from app.core.limits import MAX_SOURCE_FILE_BYTES
-from app.db.models import Analysis, Edge, File, Repo, Symbol
+from app.db.models import Analysis, Chunk, Edge, File, Repo, Symbol
 from app.db.session import create_database_engine
 from app.schemas.analysis import AnalysisProgressEvent
-from app.services import repository_clone
+from app.services import indexing, repository_clone
 from app.services.analysis_progress import progress_channel
 from app.services.repository_blobs import RepositoryBlobError, read_repository_blobs
 from app.services.repository_clone import RepositoryCloneError, clone_repository
 from app.services.repository_scan import RepositoryScanError, scan_repository
-from app.workers.main import analyze_repository
+from app.workers.main import analyze_repository, index_repository
 
 SOURCE_FILES = {
     "src/main.py": ("python", b"from helper import VALUE\nimport sys\n\ndef load(): ...\n"),
@@ -160,7 +163,9 @@ async def test_cleanup_after_clone_timeout(
 
 
 @pytest.mark.parametrize("stage", ["queued", "scanned", "parsed", "linking"])
-async def test_arq_saves_completed_dependency_graph(snapshot: LocalSnapshot, stage: str) -> None:
+async def test_arq_saves_completed_dependency_graph(
+    snapshot: LocalSnapshot, stage: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     database_url = os.environ.get("REPOATLAS_TEST_DATABASE_URL")
     redis_url = os.environ.get("REPOATLAS_TEST_REDIS_URL")
     if not database_url or not redis_url:
@@ -202,14 +207,44 @@ async def test_arq_saves_completed_dependency_graph(snapshot: LocalSnapshot, sta
                     ]
                 )
 
+        queue.default_queue_name = queue_name
+        settings = Settings(_env_file=None)
+        requests: list[str] = []
+        live = stage == "queued" and os.getenv("RUN_OLLAMA_TEST") == "1"
+
+        failed_once = False
+
+        async def embed(
+            transport: httpx.AsyncHTTPTransport, request: httpx.Request
+        ) -> httpx.Response:
+            nonlocal failed_once
+            texts = json.loads(request.content)["input"]
+            if stage == "parsed" and len(requests) == 4 and not failed_once:
+                failed_once = True
+                async with sessions() as check:
+                    graph = await check.get_one(Analysis, resumed.id)
+                    assert graph.status == "complete" and "total_chunks" not in graph.stats
+                return httpx.Response(503)
+            requests.extend(texts)
+            return httpx.Response(
+                200,
+                json={
+                    "model": settings.embedding_model,
+                    "embeddings": [[1.0] + [0.0] * 1023 for _ in texts],
+                },
+            )
+
+        monkeypatch.setattr(indexing, "BATCH_SIZE", 4)
+        if not live:
+            monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", embed)
         consumer = Worker(
-            functions=[analyze_repository],
+            functions=[analyze_repository, index_repository],
             redis_pool=queue,
             queue_name=queue_name,
             burst=True,
             handle_signals=False,
             keep_result=0,
-            ctx={"session_factory": sessions},
+            ctx={"session_factory": sessions, "settings": settings},
         )
         try:
             async with queue.pubsub() as progress:
@@ -225,7 +260,7 @@ async def test_arq_saves_completed_dependency_graph(snapshot: LocalSnapshot, sta
                         "analyze_repository", job_id, _queue_name=queue_name, _job_id=job_id
                     )
                     assert job is not None
-                async with asyncio.timeout(15):
+                async with asyncio.timeout(90 if live else 15):
                     await consumer.async_run()
 
                 stages: dict[UUID, list[str]] = {resumed.id: [], missing.id: []}
@@ -245,7 +280,9 @@ async def test_arq_saves_completed_dependency_graph(snapshot: LocalSnapshot, sta
         finally:
             await consumer.close()
 
-        assert (consumer.jobs_complete, consumer.jobs_failed) == (1, 1)
+        assert failed_once == (stage == "parsed")
+        assert (consumer.jobs_complete, consumer.jobs_failed) == (2, 1)
+        query = select(Chunk).where(Chunk.analysis_id == resumed.id)
         async with sessions() as session:
             complete = await session.get(Analysis, resumed.id)
             failed = await session.get(Analysis, missing.id)
@@ -255,6 +292,7 @@ async def test_arq_saves_completed_dependency_graph(snapshot: LocalSnapshot, sta
                 "complete",
                 "complete",
                 {
+                    "total_chunks": 7,
                     "total_files": len(SOURCE_FILES),
                     "total_symbols": 2,
                     "files_with_syntax_errors": 1,
@@ -307,10 +345,21 @@ async def test_arq_saves_completed_dependency_graph(snapshot: LocalSnapshot, sta
                 ("View", "function", 3),
             }
 
+            chunks = list(await session.scalars(query))
+            assert len(chunks) == 7
+            assert all(len(c.embedding) == 1024 and c.search_vector for c in chunks)
+            assert any(c.content.startswith("def load") and c.start_line == 4 for c in chunks)
+            if not live:
+                assert sorted(requests) == sorted(c.content for c in chunks)
+
+        await index_repository(
+            {"session_factory": sessions, "settings": settings, "job_try": 1}, str(resumed.id)
+        )
         await analyze_repository(
             {"session_factory": sessions, "redis": queue, "job_try": 2}, str(resumed.id)
         )
         async with sessions() as session:
+            assert {c.id for c in await session.scalars(query)} == {c.id for c in chunks}
             ids = await session.scalars(select(File.id).where(File.analysis_id == resumed.id))
             assert set(ids) == {file.id for file in files}
             repeated = await session.scalars(symbol_query)
