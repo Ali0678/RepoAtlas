@@ -5,9 +5,9 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 ## Current status
 
 - Phase: 4 (Polish and ship); Phases 1 and 2 complete, Phase 3 deferred
-- Current step: P4-S01 (optional; brief pending)
+- Current step: P4-S05 (release image verified locally, cloud setup pending)
 - Last completed step: P2-S12
-- Last updated: 2026-12-05
+- Last updated: 2026-12-30
 
 ## Environment facts
 
@@ -131,9 +131,14 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 - All 142 API tests passed with disposable PostgreSQL and Redis. Ruff, formatting, strict mypy, and the migration round trip passed. Tests cover the Redis request budgets, concurrent admission, duplicate or failed queue submissions, and retries from unfinished worker stages.
 - Frontend lint, type checking, 59 unit tests, the production build, and both Chromium tests passed locally. The CI workflow runs the same API and web checks on GitHub Actions.
 
+## P4-S05 local release verification
+
+The root Dockerfile built the static frontend and FastAPI/ARQ release. Under a 512 MB memory limit, the container applied migrations through 0004 on a disposable PostgreSQL database, started both processes and passed the two Chromium fixtures. The OAuth redirect was tested with dummy credentials. A real OAuth callback and real GitHub ingestion on the public service remain unverified. 144 API tests and 59 web unit tests passed. The Render Blueprint passed JSON schema validation.
+
 ## Next step
 
-- P4-S01 is optional incremental re-indexing. P4-S02 is history depth and churn.
+- P4-S05 first, then P4-S06 for a no-login gallery. Public deployment is pending.
+- P3-S01 was checkpointed at 7cae8ff with 165 passing API tests. Resume after release. Keep the local AI volume at migration 0005 separate from release testing at 0004.
 
 ## Known issues and tech debt
 

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import AnyHttpUrl, PostgresDsn, RedisDsn, SecretStr
+from pydantic import AnyHttpUrl, Field, PostgresDsn, RedisDsn, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
@@ -15,6 +15,7 @@ class Settings(BaseSettings):
         frozen=True,
     )
 
+    worker_concurrency: int = Field(default=2, ge=1, le=2)
     web_origin: AnyHttpUrl = AnyHttpUrl("http://localhost:3000")
     api_origin: AnyHttpUrl = AnyHttpUrl("http://localhost:8000")
 

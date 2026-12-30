@@ -213,3 +213,20 @@ The browser subscribes to credentialed SSE while an analysis runs and checks its
 Signed-in analysis submissions use two Redis counters, one for the account and one for the server-provided client IP. Each counter expires 60 seconds after its first request. A Redis transaction increments the counters and sets the initial expiry together. Exceeding a rate limit returns 429 with `Retry-After`. If Redis cannot check the rate, submissions return 503 before calling GitHub.
 
 PostgreSQL locks the submitter's user row before checking the active analysis count and inserting a new snapshot. The limit is two queued or running analyses created by that user. A duplicate snapshot still returns the existing analysis, and the same ARQ job ID can retry a failed enqueue. A composite index supports the count, and terminal analyses release their slots.
+
+
+## ADR-029: Restore Phase 3 before release polish
+
+**Status** Superseded for release order by ADR-030
+
+Ali restored P3-S01 through P3-S10 ahead of Phase 4. Start with searchable source chunks and embeddings. Use PostgreSQL with pgvector for the AI layer as described in ADR-005. P3-S01 records the embedding model choice in ADR-011.
+
+Build on the existing graph, progress stream, and browser impact traversal. Phase 3 adds grounded answers and citations for public GitHub snapshots. Analyzed repository code remains read-only data.
+
+## ADR-030: Deploy the graph first on free hosting
+
+**Status** Accepted for release scope. Hosting design proposed.
+
+Ali requested a free graph-only deployment before further AI integration. Sleep is acceptable. Start P4-S05 from P2-S12 at `6a50b22`. Keep the P3-S01 implementation on `step/P3-S01-chunking-embeddings` at `7cae8ff` for later integration. Use a separate release database at migration 0004. Preserve the AI development database at 0005.
+
+Proposed deployment uses one Render Free web service for the exported frontend, API and a supervised worker, Render Free Key Value for ephemeral Redis data and Neon Free for PostgreSQL. This reduces idle resource use and keeps the UI and API on one origin. Cold starts, shared memory and loss of queued work on Redis restart require explicit testing. No paid fallback.

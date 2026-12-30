@@ -113,6 +113,8 @@ P3-S01 through P3-S10 are out of scope for the current release. Proceed from Pha
 
 ## Phase 4: Polish and ship (about 2 weeks)
 
+Release priority per ADR-030: start P4-S05 on free hosting, then P4-S06. Verify login, submission, live progress, graph exploration and impact before release. P4-S03 and P4-S04 remain open. Resume the saved Phase 3 work after the graph release.
+
 - [ ] **P4-S01 Incremental re-indexing (stretch, optional)**
   Re-process only changed files for a new SHA.
   DoD: second analysis of a changed repo is measurably faster, correctness test passes.

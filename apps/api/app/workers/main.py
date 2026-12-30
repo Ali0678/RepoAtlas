@@ -48,7 +48,7 @@ async def main() -> None:
             functions=[analyze_repository],
             redis_pool=redis_client,
             ctx={"session_factory": session_factory},
-            max_jobs=2,
+            max_jobs=settings.worker_concurrency,
             max_tries=MAX_JOB_TRIES,
             # Allow the job to record a failure and clean up after its own deadline.
             job_timeout=ANALYSIS_TIMEOUT_SECONDS + 15,

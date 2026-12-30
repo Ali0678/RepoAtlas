@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: repoatlas
+    runtime: docker
+    branch: step/P4-S05-graph-deployment
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    autoDeployTrigger: 'off'
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
+      - key: WORKER_CONCURRENCY
+        value: "1"
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: repoatlas-queue
+          property: connectionString
+
+  - type: keyvalue
+    name: repoatlas-queue
+    plan: free
+    region: frankfurt
+    ipAllowList: []
+    maxmemoryPolicy: noeviction

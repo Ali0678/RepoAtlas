@@ -184,3 +184,12 @@ P2-S02 clients: asyncpg 0.32.0, asyncpg-stubs 0.32.0, redis Python client 8.1.0.
 P2-S04 made httpx 0.28.1 a runtime dependency for GitHub OAuth. P2-S05 pins ARQ 0.28.0 and resolves the Python Redis client to 5.3.1 for ARQ compatibility.
 
 P2-S06 installs Git and TLS certificates in the backend image. The verified worker build used Git 2.47.3. ARQ 0.28.0 emits a deprecation warning when it calls the Redis client's legacy `close()` method during shutdown.
+
+
+## Graph-only deployment (P4-S05)
+
+The root Dockerfile enables static export for the web build only. FastAPI serves the exported files and same-origin API routes. Render supplies PORT and RENDER_EXTERNAL_URL. The entrypoint runs migrations and supervises the API and a single-slot ARQ worker. If either exits unexpectedly, the container exits so the host can restart it.
+
+Use the Blueprint in render.yaml from branch `step/P4-S05-graph-deployment`. Confirm the plan remains free for both services. Use a dedicated Neon Free project in Frankfurt and the direct PostgreSQL URL for DATABASE_URL. Never reuse the AI database at 0005. Supply GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET from a dedicated GitHub OAuth app through Render secrets. Set its homepage to the public HTTPS origin and callback to that origin plus `/api/v1/auth/github/callback`. Do not put secrets in Git.
+
+Verify /health, sign in, submit a small repository, check live progress, and reload the graph and file details. Check recovery after sleep. Redis is ephemeral, so a restart can clear sessions and outstanding jobs. Investigate abandoned running analyses before retrying. Deploys are manual. Keep the prior working image available for rollback and review migration compatibility before reverting code.
