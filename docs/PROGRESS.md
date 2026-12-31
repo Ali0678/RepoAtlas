@@ -5,8 +5,8 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 ## Current status
 
 - Phase: 4 (Polish and ship); Phases 1 and 2 complete, Phase 3 deferred
-- Current step: P4-S06 public gallery
-- Last completed step: P4-S05
+- Current step: P4-S03 end-to-end tests
+- Last completed step: P4-S06
 - Last updated: 2026-12-31
 
 ## Environment facts
@@ -151,11 +151,11 @@ The root Dockerfile built the static frontend and FastAPI/ARQ release. Under a 5
 
 Six pinned repository snapshots completed locally using ARQ and ordinary ingestion. All six graphs were read successfully, and a second seed queued zero jobs. Public endpoints list only completed allowlisted snapshots. Anonymous graph and file detail access passed, including mismatched file and non-gallery ID rejection. The existing protected graph route still returned 401.
 
-Local checks passed (161 API tests, 64 web unit tests, three Chromium scenarios, lint, types and build). Production gallery verification is pending.
+Local checks passed (161 API tests, 64 web unit tests, three Chromium scenarios, lint, types and build). Deployed commit `04342d7` on Railway. All six production graphs and file details returned 200 without a session. Flask (83 files, 185 edges), Express (148, 159), FastAPI (1,261, 1,878), HTTPX (60, 122), Axios (299, 419), FastAPI template (152, 373). Individual warm graph HTTP requests took 500–1,120 ms during this smoke check. The protected analysis route returned 401 and an unknown gallery ID returned 404. In the live browser, the landing page displayed all six cards and Flask opened with search, real file details and impact analysis accessible anonymously.
 
 ## Next step
 
-- P4-S06 adds a public gallery of pre-analyzed snapshots. P4-S03 (end-to-end tests) follows the gallery.
+- P4-S03 expands end-to-end verification, including real API integration and CI. Then P4-S04 measures performance.
 - P3-S01 was checkpointed at 7cae8ff with 165 passing API tests. Resume after release. Keep the local AI volume at migration 0005 separate from release testing at 0004.
 
 ## Known issues and tech debt
