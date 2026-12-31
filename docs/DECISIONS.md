@@ -225,8 +225,14 @@ Build on the existing graph, progress stream, and browser impact traversal. Phas
 
 ## ADR-030: Deploy the graph first on free hosting
 
-**Status** Accepted for release scope. Hosting design proposed.
+**Status** Accepted for release scope. Hosting choice superseded by ADR-031.
 
 Ali requested a free graph-only deployment before further AI integration. Sleep is acceptable. Start P4-S05 from P2-S12 at `6a50b22`. Keep the P3-S01 implementation on `step/P3-S01-chunking-embeddings` at `7cae8ff` for later integration. Use a separate release database at migration 0004. Preserve the AI development database at 0005.
 
 Proposed deployment uses one Render Free web service for the exported frontend, API and a supervised worker, Render Free Key Value for ephemeral Redis data and Neon Free for PostgreSQL. This reduces idle resource use and keeps the UI and API on one origin. Cold starts, shared memory and loss of queued work on Redis restart require explicit testing. No paid fallback.
+
+## ADR-031: Host the graph release on Railway and Neon
+
+**Status** Accepted
+
+Render required payment details even for the free configuration (HTTP 402). Use Railway's trial credits for the app and private Redis service, with a separate Neon Free database in Frankfurt. Keep the frontend, API and single-slot worker in one container. Redis is ephemeral. A restart can lose sessions and queued analyses. Monitor credit consumption and allow downtime if the free allowance runs out. No paid fallback.

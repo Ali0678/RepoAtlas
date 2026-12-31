@@ -188,8 +188,12 @@ P2-S06 installs Git and TLS certificates in the backend image. The verified work
 
 ## Graph-only deployment (P4-S05)
 
-The root Dockerfile enables static export for the web build only. FastAPI serves the exported files and same-origin API routes. Render supplies PORT and RENDER_EXTERNAL_URL. The entrypoint runs migrations and supervises the API and a single-slot ARQ worker. If either exits unexpectedly, the container exits so the host can restart it.
+Railway runs the root Dockerfile from the graph-only release branch `step/P4-S05-graph-deployment`. The Render Blueprint is inactive. FastAPI serves the exported frontend and same-origin API routes. The entrypoint runs migrations and supervises the API and a single-slot ARQ worker. If either exits unexpectedly, the container exits so the host can restart it.
 
-Use the Blueprint in render.yaml from branch `step/P4-S05-graph-deployment`. Confirm the plan remains free for both services. Use a dedicated Neon Free project in Frankfurt and the direct PostgreSQL URL for DATABASE_URL. Never reuse the AI database at 0005. Supply GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET from a dedicated GitHub OAuth app through Render secrets. Set its homepage to the public HTTPS origin and callback to that origin plus `/api/v1/auth/github/callback`. Do not put secrets in Git.
+Set `PORT=10000` and set `RENDER_EXTERNAL_URL` to the public Railway HTTPS origin. The release script uses this variable for both web and API origins. Configure the following through Railway variables and keep credentials out of Git.
+
+- `DATABASE_URL` uses the direct Neon endpoint in Frankfurt at migration 0004. Keep the AI development database at 0005 separate.
+- `REDIS_URL` points to the private, password-protected `queue` service running `redis:8-alpine` with a 96 MB memory limit and `noeviction`.
+- `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` come from the GitHub OAuth app. Register `https://repoatlas-production-147429ef.up.railway.app/api/v1/auth/github/callback` as the production callback.
 
 Verify /health, sign in, submit a small repository, check live progress, and reload the graph and file details. Check recovery after sleep. Redis is ephemeral, so a restart can clear sessions and outstanding jobs. Investigate abandoned running analyses before retrying. Deploys are manual. Keep the prior working image available for rollback and review migration compatibility before reverting code.

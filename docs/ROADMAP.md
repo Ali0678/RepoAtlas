@@ -127,7 +127,7 @@ Release priority per ADR-030: start P4-S05 on free hosting, then P4-S06. Verify 
 - [ ] **P4-S04 Load test**
   Locust or k6 against graph and status endpoints. Record requests per second and p95.
   DoD: numbers recorded in `PROGRESS.md` and README.
-- [ ] **P4-S05 Deployment**
+- [ ] **P4-S05 Deployment** (live, signed-in verification pending)
   Deploy web, api, worker, PostgreSQL, and Redis.
   DoD: public URL works end to end, secrets only in provider config.
 - [ ] **P4-S06 Gallery**
