@@ -5,8 +5,8 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 ## Current status
 
 - Phase: 4 (Polish and ship); Phases 1 and 2 complete, Phase 3 deferred
-- Current step: Phase 1 and 2 graph corrections before resuming P4-S05
-- Last completed step: P2-S12
+- Current step: P4-S06 public gallery
+- Last completed step: P4-S05
 - Last updated: 2026-12-31
 
 ## Environment facts
@@ -145,11 +145,11 @@ Railway is pinned to `abd973a`. Both existing production graphs were repaired in
 
 Deployed `a289635` to [RepoAtlas](https://repoatlas-production-147429ef.up.railway.app) on Railway with private Redis and Neon PostgreSQL at migration 0004. Both services reported success. The API connected to PostgreSQL and Redis, and the worker registered `analyze_repository`. The homepage, explorer and health endpoint returned 200. A signed-out request to `/api/v1/me` returned 401 as expected. The homepage passed the Flask URL to the explorer, which prompted for sign-in. The login route redirected to GitHub.
 
-The root Dockerfile built the static frontend and FastAPI/ARQ release. Under a 512 MB memory limit, the container applied migrations through 0004 on a disposable PostgreSQL database, started both processes and passed the two Chromium fixtures. The OAuth redirect was tested with dummy credentials. A real OAuth callback and real GitHub ingestion on the public service remain unverified. 144 API tests and 59 web unit tests passed. The Render Blueprint passed JSON schema validation.
+The root Dockerfile built the static frontend and FastAPI/ARQ release. Under a 512 MB memory limit, the container applied migrations through 0004 on a disposable PostgreSQL database, started both processes and passed the two Chromium fixtures. The OAuth redirect was tested with dummy credentials. Ali signed in and submitted the FastAPI template in production, confirming the OAuth and live ingestion flow. Both corrected graphs were verified against production PostgreSQL. The public health and signed-out protected graph response passed again at the start of P4-S06. 144 API tests and 59 web unit tests passed. The Render Blueprint passed JSON schema validation.
 
 ## Next step
 
-- Verify the refreshed production explorer, file details, progress and impact before closing P4-S05. Leave gallery and AI work paused until the graph corrections are confirmed.
+- P4-S06 adds a public gallery of pre-analyzed snapshots. P4-S03 (end-to-end tests) follows the gallery.
 - P3-S01 was checkpointed at 7cae8ff with 165 passing API tests. Resume after release. Keep the local AI volume at migration 0005 separate from release testing at 0004.
 
 ## Known issues and tech debt
