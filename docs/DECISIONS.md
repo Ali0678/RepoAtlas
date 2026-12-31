@@ -270,3 +270,11 @@ Use fresh loopback-only database and queue services in CI. The worker waits for 
 **Status** Accepted
 
 Measure the release API with Grafana k6 in closed-loop constant virtual-user scenarios. Seed real pinned gallery snapshots with the existing worker, issue a temporary synthetic Redis session and use dedicated loopback-only database services. Run mixed authenticated status/graph traffic and anonymous graph-only traffic. Record each endpoint's p50 and p95, aggregate iterations per second and failure rate. Keep image identifiers, raw summaries and actual test conditions in the repository. Measure the baseline locally because the deployed free-tier services have a limited trial allowance.
+
+## ADR-036: Close and publish the graph-only portfolio release
+
+**Status** Accepted
+
+Publish the completed graph-only history on GitHub's default branch using a fast-forward while retaining the per-step branches. Document the live gallery, architecture, tested local setup, performance and a 60-second captioned demo. The demo's anonymous section records production and its fresh submission uses an isolated local deployment with a synthetic session and ordinary public GitHub ingestion.
+
+Defer optional P4-S01 incremental indexing and P4-S02 history/churn because the graph-only release meets its portfolio goals without them. Phase 3 remains checkpointed separately until AI integration resumes. Preserve the graph release at database migration 0004.

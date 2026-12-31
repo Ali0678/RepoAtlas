@@ -188,7 +188,7 @@ P2-S06 installs Git and TLS certificates in the backend image. The verified work
 
 ## Graph-only deployment (P4-S05)
 
-Railway runs the root Dockerfile from the graph-only release branch `step/P4-S05-graph-deployment`. The Render Blueprint is inactive. FastAPI serves the exported frontend and same-origin API routes. The entrypoint runs migrations and supervises the API and a single-slot ARQ worker. If either exits unexpectedly, the container exits so the host can restart it.
+Railway runs the root Dockerfile from the verified graph-only gallery commit `04342d7` on `step/P4-S06-public-gallery`. The default GitHub branch contains the completed portfolio release. The Render Blueprint is inactive. FastAPI serves the exported frontend and same-origin API routes. The entrypoint runs migrations and supervises the API and a single-slot ARQ worker. If either exits unexpectedly, the container exits so the host can restart it.
 
 Set `PORT=10000` and set `RENDER_EXTERNAL_URL` to the public Railway HTTPS origin. The release script uses this variable for both web and API origins. Configure the following through Railway variables and keep credentials out of Git.
 

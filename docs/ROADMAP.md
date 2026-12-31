@@ -113,12 +113,12 @@ P3-S01 through P3-S10 are out of scope for the current release. Proceed from Pha
 
 ## Phase 4: Polish and ship (about 2 weeks)
 
-Release priority per ADR-030: start P4-S05 on free hosting, then P4-S06. Verify login, submission, live progress, graph exploration and impact before release. P4-S07 remains open. Resume the saved Phase 3 work after the graph release.
+Release priority per ADR-030: start P4-S05 on free hosting, then P4-S06. Verify login, submission, live progress, graph exploration and impact before release. The graph-only portfolio release is complete. Incremental indexing and churn are deferred stretch features (ADR-036). Resume the saved Phase 3 work when Ali is ready.
 
-- [ ] **P4-S01 Incremental re-indexing (stretch, optional)**
+- [ ] **P4-S01 Incremental re-indexing (deferred stretch)**
   Re-process only changed files for a new SHA.
   DoD: second analysis of a changed repo is measurably faster, correctness test passes.
-- [ ] **P4-S02 History depth and churn (stretch, optional)**
+- [ ] **P4-S02 History depth and churn (deferred stretch)**
   Bounded history fetch, churn per file, timeline data.
   DoD: churn mode works on real data.
 - [x] **P4-S03 End-to-end tests**
@@ -133,6 +133,6 @@ Release priority per ADR-030: start P4-S05 on free hosting, then P4-S06. Verify 
 - [x] **P4-S06 Gallery**
   Pre-analyze 5 to 8 famous repositories, public no-login gallery.
   DoD: gallery loads instantly for anonymous users.
-- [ ] **P4-S07 README and demo**
+- [x] **P4-S07 README and demo**
   Architecture diagram (Mermaid), setup guide, load-test results, 60-second demo video, resume bullets with real numbers.
   DoD: a stranger can clone, run, and understand the project from the README.

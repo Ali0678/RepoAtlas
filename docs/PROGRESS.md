@@ -4,9 +4,9 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 
 ## Current status
 
-- Phase: 4 (Polish and ship); Phases 1 and 2 complete, Phase 3 deferred
-- Current step: P4-S07 README and demo
-- Last completed step: P4-S04
+- Phase: 4 graph-only portfolio release complete; Phase 3 checkpointed
+- Current step: P3-S01 reconciliation when AI integration resumes
+- Last completed step: P4-S07
 - Last updated: 2026-12-31
 
 ## Environment facts
@@ -163,9 +163,17 @@ All 161 API tests, 64 web unit tests, and three existing browser tests passed. L
 
 k6 2.4.0 exercised the authenticated status/graph endpoints and anonymous gallery graph endpoints with precomputed real Flask and FastAPI snapshots. All 4,168 measured requests succeeded across five 20-second runs. Mixed throughput at 1, 10 and 25 VUs was 43.9, 50.1 (repeat 46.5) and 51.2 RPS respectively. At 25 VUs, FastAPI's 1,261-file graph had p50 644.6 ms and p95 996.8 ms. Anonymous graph-only traffic at 10 VUs achieved 10.5 RPS with large-graph p95 2,135.3 ms. Results are local, with one API process pinned to a single logical CPU and local PostgreSQL/Redis. Both k6 modes passed final smoke runs. See [full report](PERFORMANCE.md).
 
+## P4-S07 portfolio release
+
+The README now includes the live demo and gallery, architecture diagram, reproducible setup, verified performance and testing instructions. A fresh isolated Compose project completed Alembic migrations, started both services and seeded all six public gallery snapshots. The actual local browser submitted a new public repository (`pallets/click`) with a synthetic signed-in session. The normal worker completed 145 files and 215 edges, and the video shows the queued job, progress and resulting graph.
+
+The [60-second demo](artifacts/repoatlas-demo.mp4) (H.264, 1600×900) combines a real anonymous production gallery walkthrough with the isolated local submission. Frame samples and FFmpeg decoding passed. The [portfolio notes](PORTFOLIO.md) include resume bullets, demo reproduction steps and interview prompts. The previous P4-S04 GitHub Actions run succeeded.
+
+The default branch is to be fast-forwarded to the tested portfolio release. Production remains on the verified gallery version; P4-S07 changes documentation, recording tooling and local Compose configuration.
+
 ## Next step
 
-- P4-S07 completes the README, architecture diagram, demo and portfolio bullets using the verified features and measured performance.
+- The graph-only portfolio release is complete. When resuming AI, reconcile the saved P3-S01 branch with the current release before advancing Phase 3.
 - P3-S01 was checkpointed at 7cae8ff with 165 passing API tests. Resume after release. Keep the local AI volume at migration 0005 separate from release testing at 0004.
 
 ## Known issues and tech debt

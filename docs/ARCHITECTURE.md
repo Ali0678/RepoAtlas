@@ -68,9 +68,7 @@ sequenceDiagram
 
 Stages and progress events: `queued`, `cloning`, `scanning`, `parsing`, `linking`, `complete`, `failed`. Each event carries a percent and a message.
 
-P2-S06 saves the file inventory and its `scanned` checkpoint in one transaction. At that checkpoint the status endpoint reports `running`, with parsing and graph construction still ahead.
-
-P2-S07 reads each source blob from the pinned snapshot by Git object ID. It saves the file inventory, import references, symbols, and `parsed` checkpoint in one transaction. Resubmitting a legacy `scanned` analysis schedules parsing with a separate ARQ job key and preserves its file IDs.
+The current worker scans regular Git tree entries and reads source blobs by object ID. It saves file inventory, import references, symbols and metrics together at the `linking` checkpoint. It then saves graph edges and completion status in one transaction. Legacy `scanned` or `parsed` records can be resumed, with a separate ARQ job key on resubmission.
 
 ### 3.2 Impact analysis
 
@@ -111,11 +109,13 @@ edges(id, analysis_id, source_file_id, target_file_id, kind, weight)
 | POST | `/api/v1/auth/logout` | End session |
 | GET | `/api/v1/me` | Current user |
 | POST | `/api/v1/analyses` | Create or fetch analysis for a repo URL |
-| GET | `/api/v1/analyses/{id}` | Status and stats |
+| GET | `/api/v1/analyses/{id}` | Commit, status, stage and error |
 | GET | `/api/v1/analyses/{id}/events` | SSE progress |
 | GET | `/api/v1/analyses/{id}/graph` | Nodes, edges, clusters |
 | GET | `/api/v1/analyses/{id}/files/{file_id}` | File details and symbols |
-| GET | `/api/v1/gallery` | Pre-analyzed repos (public, no auth) |
+| GET | `/api/v1/gallery` | Pre-analyzed pinned repos (public, no auth) |
+| GET | `/api/v1/gallery/{id}/graph` | Completed allowlisted graph (public) |
+| GET | `/api/v1/gallery/{id}/files/{file_id}` | File details in an allowlisted graph (public) |
 
 Rules: all request and response bodies are Pydantic models. OpenAPI schema is the contract. The frontend types are generated from it.
 
@@ -123,7 +123,7 @@ Rules: all request and response bodies are Pydantic models. OpenAPI schema is th
 
 - **Ownership split**: React renders UI chrome (panels, search, filters, impact view). sigma owns the canvas. They communicate through a Zustand store: `selectedNodeId`, `hoveredNodeId`, `highlightedNodeIds`, `colorMode`, `filters`, `impactDepth`.
 - **Highlighting** uses sigma `nodeReducer` and `edgeReducer` reading from the store, so highlight changes do not rebuild the graph.
-- **Layout**: ForceAtlas2 runs in a Web Worker so the UI thread stays responsive. Positions are cached after convergence.
+- **Layout**: ForceAtlas2 runs in a Web Worker so the UI thread stays responsive. The layout stops on a timer. Persisted position caching is a possible follow-up.
 - **Phase 1** uses a mock `RepoGraph` JSON behind the same data-access functions the real API will use, so Phase 2 swaps the source without touching components.
 - **Types**: `GraphNode`, `GraphEdge`, `RepoGraph` are defined in P1-S01 and later replaced by generated types with identical shape.
 
@@ -165,8 +165,8 @@ The worker skips individual source files over the single-file limit. Exceeding t
 
 ## 12. Observability
 
-- Structured JSON logs with a request ID and analysis ID on every line.
-- Metrics (Phase 4): request latency histograms, queue depth, and job duration.
+- FastAPI and ARQ emit operational logs. Worker logs identify analysis jobs.
+- P4-S04 records request latency and throughput using locally reproduced k6 workloads. Persistent request tracing and hosted metrics collection remain enhancements.
 
 ## 13. Failure modes and handling
 
