@@ -1,0 +1,17 @@
+{
+  "date": "2026-12-31",
+  "application_base_commit": "54714f3e02fa37decc4ff60cfa45d87ee372846f",
+  "k6_version": "2.4.0",
+  "k6_image": "grafana/k6@sha256:3d8e5c7f1d53ec59408c2ffbd9943602a0985ffcbd4a2430ec00f3ffca89796e",
+  "cpu": "Intel Core i7-1185G7, 4 physical cores / 8 logical CPUs",
+  "system_memory_mib": 31784,
+  "api": "Python 3.14.11, single Uvicorn process pinned to logical CPU 0; FastAPI static release factory",
+  "load_generator": "k6 container pinned to logical CPUs 2-5; host networking",
+  "postgres": "18.6, pgvector/pgvector:pg18",
+  "postgres_image_id": "sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47",
+  "redis": "8.10.3, redis:8-alpine",
+  "redis_image_id": "sha256:71885d8cc6e42f2bc0aa2eb853bfc4be200b5108a46ac50e117ae1df0531fb80",
+  "workloads": "5 s warmup, then sequential 20 s measured runs; closed-loop VUs; no think time",
+  "measured_requests": 4168,
+  "failed_requests": 0
+}

@@ -264,3 +264,9 @@ The release worker schedules missing curated snapshots through the ordinary ARQ 
 Keep the existing mocked browser scenarios and add a full-stack Playwright suite for the static release build. Use the real FastAPI endpoints, PostgreSQL, Redis, ARQ worker, Tree-sitter and graph construction. The test-only launcher replaces external GitHub responses and routes the pinned Git fetch to a local fixture. The browser exercises the real login response, callback and session with fixture-only credentials. The fixture moves the branch after creating its pinned commit to catch incorrect HEAD handling.
 
 Use fresh loopback-only database and queue services in CI. The worker waits for SSE subscription before processing a submitted fixture so the test can assert actual progress and completion events, independent of fixture speed. No test launcher or external mocks are shipped in the production Docker image.
+
+## ADR-035: Reproducible local load benchmark
+
+**Status** Accepted
+
+Measure the release API with Grafana k6 in closed-loop constant virtual-user scenarios. Seed real pinned gallery snapshots with the existing worker, issue a temporary synthetic Redis session and use dedicated loopback-only database services. Run mixed authenticated status/graph traffic and anonymous graph-only traffic. Record each endpoint's p50 and p95, aggregate iterations per second and failure rate. Keep image identifiers, raw summaries and actual test conditions in the repository. Measure the baseline locally because the deployed free-tier services have a limited trial allowance.

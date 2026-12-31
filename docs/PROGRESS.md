@@ -5,8 +5,8 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 ## Current status
 
 - Phase: 4 (Polish and ship); Phases 1 and 2 complete, Phase 3 deferred
-- Current step: P4-S04 load testing
-- Last completed step: P4-S03
+- Current step: P4-S07 README and demo
+- Last completed step: P4-S04
 - Last updated: 2026-12-31
 
 ## Environment facts
@@ -159,9 +159,13 @@ The new full-stack Chromium suite uses a static release build and real local API
 
 All 161 API tests, 64 web unit tests, and three existing browser tests passed. Lint, type checks, migrations and both web builds passed. Both browser suites passed in GitHub Actions, along with the API job, for commit `2f8e092`. [CI run](https://github.com/Ali0678/RepoAtlas/actions/runs/52995160325).
 
+## P4-S04 load testing
+
+k6 2.4.0 exercised the authenticated status/graph endpoints and anonymous gallery graph endpoints with precomputed real Flask and FastAPI snapshots. All 4,168 measured requests succeeded across five 20-second runs. Mixed throughput at 1, 10 and 25 VUs was 43.9, 50.1 (repeat 46.5) and 51.2 RPS respectively. At 25 VUs, FastAPI's 1,261-file graph had p50 644.6 ms and p95 996.8 ms. Anonymous graph-only traffic at 10 VUs achieved 10.5 RPS with large-graph p95 2,135.3 ms. Results are local, with one API process pinned to a single logical CPU and local PostgreSQL/Redis. Both k6 modes passed final smoke runs. See [full report](PERFORMANCE.md).
+
 ## Next step
 
-- P4-S04 measures graph and status endpoint latency and throughput. Use an isolated test environment to avoid consuming production trial resources.
+- P4-S07 completes the README, architecture diagram, demo and portfolio bullets using the verified features and measured performance.
 - P3-S01 was checkpointed at 7cae8ff with 165 passing API tests. Resume after release. Keep the local AI volume at migration 0005 separate from release testing at 0004.
 
 ## Known issues and tech debt
@@ -177,8 +181,9 @@ All 161 API tests, 64 web unit tests, and three existing browser tests passed. L
 |---|---|---|---|
 | Indexing: LOC per minute | | | |
 | Time to analyze 100k LOC | | | |
-| Graph API p50 / p95 latency | | | |
-| Load test: RPS / p95 | | | |
+| Graph API p50 / p95 latency | 143.7 / 205.7 ms (1 VU, 1,261-file graph); 644.6 / 996.8 ms (25 VUs) | P4-S04, local k6 | 2026-12-31 |
+| Status API p50 / p95 latency | 3.5 / 5.1 ms (1 VU); 424.1 / 842.0 ms (25 VUs) | P4-S04, local k6 | 2026-12-31 |
+| Load test: RPS / p95 | 51.2 mixed RPS, large graph p95 996.8 ms at 25 VUs, 0 errors | P4-S04, local k6 | 2026-12-31 |
 | Backend test coverage | | | |
 
 ## Session handoff block
