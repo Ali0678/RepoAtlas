@@ -46,12 +46,14 @@ def _targets(
 
 
 def _relative_package(
-    importer: str, levels: int, files: Set[str]
+    importer: str, levels: int, files: Set[str], root: str
 ) -> tuple[str, tuple[str, ...]] | None:
-    package = PurePosixPath(importer).parent.parts
-    root = ""
-    if package[:1] == ("src",) and not {"src/__init__.py", "src/__init__.pyi"} & files:
-        root = "src/"
+    package = PurePosixPath(importer.removeprefix(root)).parent.parts
+    if (
+        package[:1] == ("src",)
+        and not {f"{root}src/__init__.py", f"{root}src/__init__.pyi"} & files
+    ):
+        root += "src/"
         package = package[1:]
     if levels > len(package) or not all(part.isidentifier() for part in package):
         return None
@@ -59,7 +61,7 @@ def _relative_package(
 
 
 def resolve_python_import(
-    importer: str, reference: ImportReference, files: Set[str]
+    importer: str, reference: ImportReference, files: Set[str], project: str = ""
 ) -> tuple[str, ...]:
     """Return the matching snapshot paths for one Python import reference."""
     kind = reference["kind"]
@@ -72,10 +74,11 @@ def resolve_python_import(
     parts = tuple(module_name.split(".")) if module_name else ()
     if not all(part.isidentifier() for part in parts):
         return ()
+    root = f"{project}/" if project else ""
     if levels:
         if kind != "from":
             return ()
-        package = _relative_package(importer, levels, files)
+        package = _relative_package(importer, levels, files, root)
         if package is None:
             return ()
         root, parent = package
@@ -83,9 +86,12 @@ def resolve_python_import(
     if not parts:
         return ()
 
-    # Trying both conventional roots keeps the resolver independent of runtime sys.path.
-    flat = _targets("", parts, reference, files)
-    src = _targets("src/", parts, reference, files)
-    if flat and src:
-        return ()
-    return flat or src
+    # Examples may import the repository's own library as well as their local package.
+    for prefix in (root, "") if root else ("",):
+        flat = _targets(prefix, parts, reference, files)
+        src = _targets(f"{prefix}src/", parts, reference, files)
+        if flat and src:
+            return ()
+        if flat or src:
+            return flat or src
+    return ()

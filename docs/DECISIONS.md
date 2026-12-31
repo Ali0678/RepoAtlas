@@ -236,3 +236,15 @@ Proposed deployment uses one Render Free web service for the exported frontend, 
 **Status** Accepted
 
 Render required payment details even for the free configuration (HTTP 402). Use Railway's trial credits for the app and private Redis service, with a separate Neon Free database in Frankfurt. Keep the frontend, API and single-slot worker in one container. Redis is ephemeral. A restart can lose sessions and queued analyses. Monitor credit consumption and allow downtime if the free allowance runs out. No paid fallback.
+
+## ADR-032: Resolve imports in the importing file's project
+
+**Status** Accepted, extends ADR-024
+
+Use the pinned Git tree to locate Python project markers (`pyproject.toml`, `setup.py`, `setup.cfg`) and read regular `tsconfig.json` and `jsconfig.json` blobs. Keep configuration JSON out of the file graph. Never execute repository configuration. Limit reads to 128 configuration blobs of at most 64 KiB each.
+
+Resolve absolute Python imports in the nearest project and its `src` directory first. If neither matches, try the repository and its `src` directory so nested examples can import the main library. Leave ambiguous matches unresolved. Relative imports stay inside the package boundary.
+
+For JavaScript and TypeScript, use the nearest configuration's inline `paths` and `baseUrl`. Prefer TypeScript config in the same directory, exact matches before wildcards, then the longest prefix. Accept only files in the snapshot. Config inheritance, bundler plugins and runtime import hooks remain outside this static analysis.
+
+The graph ETag includes a format version, snapshot identity and edge count. When correcting a saved graph, compare the pinned inventory and original weighted edges first. Preserve analysis and file IDs. Bump the version for changes that can leave the count unchanged.

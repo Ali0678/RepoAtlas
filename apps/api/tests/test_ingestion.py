@@ -23,7 +23,7 @@ from app.services import repository_clone
 from app.services.analysis_progress import progress_channel
 from app.services.repository_blobs import RepositoryBlobError, read_repository_blobs
 from app.services.repository_clone import RepositoryCloneError, clone_repository
-from app.services.repository_scan import RepositoryScanError, scan_repository
+from app.services.repository_scan import ProjectFiles, RepositoryScanError, scan_repository
 from app.workers.main import analyze_repository
 
 SOURCE_FILES = {
@@ -32,7 +32,7 @@ SOURCE_FILES = {
     "src/base.ts": ("typescript", b"export const BASE = 1;\n"),
     "src/view\tλ\n.TSX": (
         "typescript",
-        b'const broken = ;\nimport "./base";\nconst View = () => <main />;\n'
+        b'const broken = ;\nimport "@/base";\nconst View = () => <main />;\n'
         b'export { BASE } from "./base";\n',
     ),
     "script.mjs": ("javascript", b""),
@@ -73,6 +73,9 @@ def snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LocalSnapshot:
         (source / path).write_bytes(content)
     (source / "script.mjs").chmod(0o755)
     (source / "README.md").write_text("Ignored extension")
+    (source / "tsconfig.json").write_text('{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}')
+    (source / "src/pyproject.toml").write_text('[project]\nname = "fixture"')
+    (source / "src/tsconfig.json").symlink_to("../README.md")
     (source / "oversized.py").write_bytes(b"x" * (MAX_SOURCE_FILE_BYTES + 1))
     (source / "link.py").symlink_to("src/main.py")
     git(source, "add", ".")
@@ -108,7 +111,10 @@ async def test_fetch_and_scan_pinned_snapshot(snapshot: LocalSnapshot) -> None:
         assert git(directory, "rev-parse", "FETCH_HEAD") == snapshot.pinned_sha
         assert git(directory, "rev-parse", "--is-shallow-repository") == "true"
         assert git(directory, "rev-parse", "--is-bare-repository") == "true"
-        files = await scan_repository(directory, max_files=len(SOURCE_FILES))
+        projects = ProjectFiles()
+        files = await scan_repository(directory, projects=projects, max_files=len(SOURCE_FILES))
+        assert projects.python_roots == {"src"}
+        assert [config.path for config in projects.configs] == ["tsconfig.json"]
         async with aclosing(read_repository_blobs(directory, files)) as blobs:
             actual = {file.path: (file.language, content) async for file, content in blobs}
         assert actual == SOURCE_FILES
@@ -279,7 +285,7 @@ async def test_arq_saves_completed_dependency_graph(snapshot: LocalSnapshot, sta
                 {"module": "sys", "kind": "import", "line": 2, "names": []},
             ]
             assert by_path["src/view\tλ\n.TSX"].imports == [
-                {"module": "./base", "kind": "import", "line": 2, "names": []},
+                {"module": "@/base", "kind": "import", "line": 2, "names": []},
                 {"module": "./base", "kind": "reexport", "line": 4, "names": ["BASE"]},
             ]
             assert by_path["script.mjs"].imports == []

@@ -3,6 +3,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from app.services.graph.javascript_imports import resolve_javascript_import
+from app.services.graph.project_config import ProjectConfig
 from app.services.graph.python_imports import resolve_python_import
 from app.services.parsing.types import ImportReference
 
@@ -28,17 +29,23 @@ class DependencyGraph:
     unresolved_imports: int
 
 
-def build_dependency_graph(files: Sequence[GraphFile]) -> DependencyGraph:
+def build_dependency_graph(
+    files: Sequence[GraphFile], config: ProjectConfig | None = None
+) -> DependencyGraph:
+    config = config or ProjectConfig()
     paths = {file.path for file in files}
     weights: Counter[tuple[str, str]] = Counter()
     unresolved = 0
 
     for file in files:
+        project = config.nearest(file.path, python=file.language == "python")
         for reference in file.imports:
             if file.language == "python":
-                targets = resolve_python_import(file.path, reference, paths)
+                targets = resolve_python_import(file.path, reference, paths, project)
             elif file.language in {"javascript", "typescript"}:
-                targets = resolve_javascript_import(file.path, reference["module"], paths)
+                targets = resolve_javascript_import(
+                    file.path, reference["module"], paths, config.aliases.get(project)
+                )
             else:
                 targets = ()
 

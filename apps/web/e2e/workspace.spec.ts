@@ -92,6 +92,8 @@ test("demo: submit a repository, open file details, and explore dependents", asy
   await search.fill("helpers.py");
   await expect(page.getByRole("status")).toHaveText("1 / 2 files");
   await page.getByRole("button", { name: "src/helpers.py" }).click();
+  await expect(search).toHaveValue("");
+  await expect(page.getByRole("status")).toHaveText("2 / 2 files");
   await expect(page.getByText("def helper():", { exact: true })).toBeVisible();
   await page.getByTitle("Analyze blast radius / dependents").click();
   await expect(page.getByText("Blast Radius Mode", { exact: true })).toBeVisible();

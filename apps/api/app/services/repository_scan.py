@@ -1,5 +1,5 @@
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from app.core.limits import ANALYSIS_TIMEOUT_SECONDS, MAX_SOURCE_FILE_BYTES, MAX_SOURCE_FILES
@@ -21,6 +21,12 @@ LANGUAGE_BY_EXTENSION = {
 REGULAR_FILE_MODES = {b"100644", b"100755"}
 
 
+PYTHON_MARKERS = {"pyproject.toml", "setup.cfg", "setup.py"}
+ALIAS_CONFIGS = {"tsconfig.json", "jsconfig.json"}
+MAX_CONFIG_FILES = 128
+MAX_CONFIG_BYTES = 65_536
+
+
 class RepositoryScanError(Exception):
     pass
 
@@ -33,7 +39,15 @@ class ScannedFile:
     object_id: str
 
 
-def _parse_tree_entry(entry: bytes, max_file_bytes: int) -> ScannedFile | None:
+@dataclass
+class ProjectFiles:
+    python_roots: set[str] = field(default_factory=set)
+    configs: list[ScannedFile] = field(default_factory=list)
+
+
+def _parse_tree_entry(
+    entry: bytes, max_file_bytes: int, projects: ProjectFiles | None = None
+) -> ScannedFile | None:
     header, separator, path_bytes = entry.partition(b"\t")
     fields = header.split()
     if not separator or len(fields) != 4:
@@ -51,8 +65,11 @@ def _parse_tree_entry(entry: bytes, max_file_bytes: int) -> ScannedFile | None:
         # Skip paths that cannot be stored losslessly as PostgreSQL text.
         return None
 
+    directory, _, name = path.rpartition("/")
+    if projects is not None and name in PYTHON_MARKERS:
+        projects.python_roots.add(directory)
     language = LANGUAGE_BY_EXTENSION.get(PurePosixPath(path).suffix.lower())
-    if language is None:
+    if language is None and (projects is None or name not in ALIAS_CONFIGS):
         return None
     if not size.isdigit():
         raise RepositoryScanError("Git could not determine a source file's size")
@@ -62,12 +79,18 @@ def _parse_tree_entry(entry: bytes, max_file_bytes: int) -> ScannedFile | None:
     blob_id = object_id.decode("ascii", errors="replace")
     if SHA_PATTERN.fullmatch(blob_id) is None:
         raise RepositoryScanError("Git returned an invalid source object ID")
+    if language is None:
+        assert projects is not None
+        if size_bytes <= MAX_CONFIG_BYTES and len(projects.configs) < MAX_CONFIG_FILES:
+            projects.configs.append(ScannedFile(path, "jsonc", size_bytes, blob_id))
+        return None
     return ScannedFile(path=path, language=language, size_bytes=size_bytes, object_id=blob_id)
 
 
 async def scan_repository(
     directory: Path,
     *,
+    projects: ProjectFiles | None = None,
     max_files: int = MAX_SOURCE_FILES,
     max_file_bytes: int = MAX_SOURCE_FILE_BYTES,
 ) -> list[ScannedFile]:
@@ -91,7 +114,7 @@ async def scan_repository(
                 except asyncio.LimitOverrunError as error:
                     raise RepositoryScanError("Git returned an oversized tree entry") from error
 
-                file = _parse_tree_entry(entry[:-1], max_file_bytes)
+                file = _parse_tree_entry(entry[:-1], max_file_bytes, projects)
                 if file is None:
                     continue
                 if len(files) >= max_files:

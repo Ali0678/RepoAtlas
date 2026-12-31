@@ -5,7 +5,7 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 ## Current status
 
 - Phase: 4 (Polish and ship); Phases 1 and 2 complete, Phase 3 deferred
-- Current step: P4-S05 (live on Railway, signed-in verification pending)
+- Current step: Phase 1 and 2 graph corrections before resuming P4-S05
 - Last completed step: P2-S12
 - Last updated: 2026-12-31
 
@@ -131,6 +131,14 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 - All 142 API tests passed with disposable PostgreSQL and Redis. Ruff, formatting, strict mypy, and the migration round trip passed. Tests cover the Redis request budgets, concurrent admission, duplicate or failed queue submissions, and retries from unfinished worker stages.
 - Frontend lint, type checking, 59 unit tests, the production build, and both Chromium tests passed locally. The CI workflow runs the same API and web checks on GitHub Actions.
 
+## Phase 1 and 2 graph corrections
+
+The signed-in production explorer displayed the FastAPI template with 152 files but only 91 edges. Replaying the pinned FastAPI and Flask commits reproduced both original edge sets. Project-aware resolution added 282 edges to FastAPI and 9 to Flask while preserving all previous links. See ADR-032.
+
+The canvas uses brighter edges, stable initial positions and exact node repulsion up to 500 files. Choosing a result clears the text search so neighbors remain visible. The camera frames related files, and choosing a dependent exits the previous impact view.
+
+Local checks passed with disposable PostgreSQL and Redis (160 API tests), 63 frontend tests, a production build and two Chromium scenarios. Ruff, strict mypy, Alembic check, ESLint and TypeScript passed. ARQ still warns about its Redis shutdown method.
+
 ## P4-S05 release verification
 
 Deployed `a289635` to [RepoAtlas](https://repoatlas-production-147429ef.up.railway.app) on Railway with private Redis and Neon PostgreSQL at migration 0004. Both services reported success. The API connected to PostgreSQL and Redis, and the worker registered `analyze_repository`. The homepage, explorer and health endpoint returned 200. A signed-out request to `/api/v1/me` returned 401 as expected. The homepage passed the Flask URL to the explorer, which prompted for sign-in. The login route redirected to GitHub.
@@ -139,7 +147,7 @@ The root Dockerfile built the static frontend and FastAPI/ARQ release. Under a 5
 
 ## Next step
 
-- Confirm the GitHub OAuth callback, sign in, analyze `pallets/flask`, and verify progress, graph reload, file details and impact before closing P4-S05. Next comes P4-S06 for a no-login gallery.
+- Verify the refreshed production explorer, file details, progress and impact before closing P4-S05. Leave gallery and AI work paused until the graph corrections are confirmed.
 - P3-S01 was checkpointed at 7cae8ff with 165 passing API tests. Resume after release. Keep the local AI volume at migration 0005 separate from release testing at 0004.
 
 ## Known issues and tech debt

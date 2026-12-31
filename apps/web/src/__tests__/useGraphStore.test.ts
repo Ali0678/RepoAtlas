@@ -20,6 +20,15 @@ beforeEach(() => {
 });
 
 describe("useGraphStore — selection", () => {
+  it("opens a dependent's details and clears the previous impact overlay", () => {
+    const store = useGraphStore.getState();
+    store.setImpactTarget("config", new Map([["main", 1]]));
+    store.setSelectedNodeId("main", ["config"]);
+    expect(useGraphStore.getState().selectedNodeId).toBe("main");
+    expect(useGraphStore.getState().impactTargetId).toBeNull();
+    expect(useGraphStore.getState().impactedNodes.size).toBe(0);
+  });
+
   it("sets selectedNodeId and neighbors", () => {
     useGraphStore.getState().setSelectedNodeId("node-1", ["node-2", "node-3"]);
     const s = useGraphStore.getState();

@@ -64,7 +64,11 @@ export function SearchFilterBar({ graph, onSelectNode, className }: SearchFilter
               <button
                 type="button"
                 title={node.path}
-                onClick={() => onSelectNode(node.id)}
+                onClick={() => {
+                  // Reveal the chosen file's neighbors while retaining explicit filters.
+                  setSearchQuery("");
+                  onSelectNode(node.id);
+                }}
                 className="w-full truncate rounded px-2 py-1 text-left text-xs text-text-primary hover:bg-surface-elevated"
               >
                 {node.path}

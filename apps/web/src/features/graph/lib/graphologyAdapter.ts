@@ -1,6 +1,22 @@
 import Graph from "graphology";
 import type { RepoGraph, GraphNode, GraphEdge } from "@/types/graph";
 
+export const EDGE_COLOR = "#526e65";
+
+export function layoutSettings(order: number) {
+  // Exact repulsion accounts for node radii. Approximate only on larger graphs.
+  const large = order > 500;
+  return {
+    gravity: large ? 1 : 0.06,
+    strongGravityMode: !large,
+    scalingRatio: large ? 12 : 5,
+    barnesHutOptimize: large,
+    barnesHutTheta: 0.6,
+    slowDown: large ? 8 : 4,
+    adjustSizes: true,
+  };
+}
+
 export interface NodeAttributes {
   label: string;
   x: number;
@@ -45,19 +61,15 @@ export function createGraphologyFromRepo(repoGraph: RepoGraph): Graph {
   }
 
   // 1. Add all nodes
-  for (const node of repoGraph.nodes) {
+  for (const [index, node] of repoGraph.nodes.entries()) {
     const color = node.color || clusterColors.get(node.cluster) || "#3b82f6";
     const size = calculateNodeSize(node.loc);
 
-    // Initial coordinates required by ForceAtlas2 before simulation starts
-    const x =
-      typeof node.x === "number" && !isNaN(node.x)
-        ? node.x
-        : (Math.random() - 0.5) * 500;
-    const y =
-      typeof node.y === "number" && !isNaN(node.y)
-        ? node.y
-        : (Math.random() - 0.5) * 500;
+    // A golden-angle spiral gives the worker stable, evenly spaced starting points.
+    const angle = index * Math.PI * (3 - Math.sqrt(5));
+    const radius = 20 * Math.sqrt(index);
+    const x = Number.isFinite(node.x) ? node.x : Math.cos(angle) * radius;
+    const y = Number.isFinite(node.y) ? node.y : Math.sin(angle) * radius;
 
     graph.addNode(node.id, {
       label: node.label || node.path,
@@ -86,8 +98,8 @@ export function createGraphologyFromRepo(repoGraph: RepoGraph): Graph {
     }
 
     graph.addEdge(edge.source, edge.target, {
-      size: Math.max(0.6, Math.min(2.0, edge.weight * 0.6)),
-      color: "#27272a", // Subtle dark gray matching border-subtle
+      size: Math.max(1, Math.min(2.5, 1 + (edge.weight - 1) * 0.4)),
+      color: EDGE_COLOR,
       weight: edge.weight,
       raw: edge,
     });

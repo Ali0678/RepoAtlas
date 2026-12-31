@@ -171,9 +171,16 @@ async def test_graph_uses_private_conditional_caching(
 ) -> None:
     path = f"/api/v1/analyses/{saved_graph.complete}/graph"
     async with client_for(application) as client:
-        response = await client.get(path, headers={"If-None-Match": '"stale"'})
+        old_tag = f'W/"graph-v1-{saved_graph.complete}-{"a" * 40}"'
+        response = await client.get(path, headers={"If-None-Match": old_tag})
         assert response.status_code == 200
         tag = response.headers["etag"]
+        async with application.state.session_factory.begin() as session:
+            analysis = await session.get_one(Analysis, saved_graph.complete)
+            analysis.stats = {"total_edges": 1}
+        refreshed = await client.get(path, headers={"If-None-Match": tag})
+        assert refreshed.status_code == 200 and refreshed.headers["etag"] != tag
+        tag = refreshed.headers["etag"]
         assert "a" * 40 in tag and response.headers["cache-control"] == "private, no-cache"
         read_graph = AsyncMock(side_effect=AssertionError("Do not build a cached graph"))
         monkeypatch.setattr(routes, "read_analysis_graph", read_graph)

@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import Sigma from "sigma";
+import { drawDiscNodeHover } from "sigma/rendering";
 import FA2Layout from "graphology-layout-forceatlas2/worker";
-import { createGraphologyFromRepo } from "../lib/graphologyAdapter";
+import { createGraphologyFromRepo, EDGE_COLOR, layoutSettings } from "../lib/graphologyAdapter";
 import {
   FLOW_SPEED_PER_MS,
   interpolateColor,
@@ -69,9 +70,13 @@ export function GraphCanvas({ data, className, sigmaRef: externalSigmaRef }: Gra
       minCameraRatio: 0.05,
       maxCameraRatio: 15,
       defaultNodeColor: "#f07853",
-      defaultEdgeColor: "#4a6050",
+      defaultEdgeColor: EDGE_COLOR,
       labelFont: "Manrope, sans-serif",
       labelColor: { color: "#ede8d8" },
+      defaultDrawNodeHover: (context, node, settings) => {
+        // Sigma draws highlighted labels on a white backing.
+        drawDiscNodeHover(context, node, { ...settings, labelColor: { color: "#14201c" } });
+      },
       labelSize: 11,
       labelWeight: "500",
       labelRenderedSizeThreshold: 10,
@@ -262,12 +267,6 @@ export function GraphCanvas({ data, className, sigmaRef: externalSigmaRef }: Gra
       const neighbors = graph.neighbors(node);
       useGraphStore.getState().setSelectedNodeId(node, neighbors);
 
-      const nodePosition = renderer.getNodeDisplayData(node);
-      if (nodePosition) {
-        renderer
-          .getCamera()
-          .animate({ x: nodePosition.x, y: nodePosition.y, ratio: 0.18 }, { duration: 450 });
-      }
       renderer.refresh();
     });
 
@@ -278,14 +277,7 @@ export function GraphCanvas({ data, className, sigmaRef: externalSigmaRef }: Gra
 
     // 5. Initialize ForceAtlas2 Web Worker supervisor
     const layout = new FA2Layout(graph, {
-      settings: {
-        gravity: 1.0,
-        scalingRatio: 12,
-        barnesHutOptimize: true,
-        barnesHutTheta: 0.6,
-        slowDown: 8,
-        adjustSizes: true,
-      },
+      settings: layoutSettings(graph.order),
     });
 
     layoutRef.current = layout;
@@ -314,33 +306,30 @@ export function GraphCanvas({ data, className, sigmaRef: externalSigmaRef }: Gra
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, clusterColorMap]);
 
-  // Sync camera when selectedNodeId changes externally (e.g. from sidebar navigation)
+  // Fit the whole neighborhood, including dependents added by a depth change.
   React.useEffect(() => {
     const renderer = sigmaRef.current;
-    if (!renderer || !selectedNodeId) return;
+    const focus = impactTargetId ?? selectedNodeId;
+    if (!renderer || !focus) return;
+    const center = renderer.getNodeDisplayData(focus);
+    const { width, height } = renderer.getDimensions();
+    if (!center || !width || !height) return;
 
-    const nodePosition = renderer.getNodeDisplayData(selectedNodeId);
-    if (nodePosition) {
-      renderer
-        .getCamera()
-        .animate({ x: nodePosition.x, y: nodePosition.y, ratio: 0.18 }, { duration: 450 });
+    const camera = renderer.getCamera();
+    const origin = renderer.framedGraphToViewport(center);
+    const related = impactTargetId ? impactedNodes.keys() : renderer.getGraph().neighbors(focus);
+    let ratio = 0.22;
+    for (const id of related) {
+      const point = renderer.getNodeDisplayData(id);
+      if (!point) continue;
+      const { x, y } = renderer.framedGraphToViewport(point);
+      // Reserve a margin around the outermost node for labels and highlighting.
+      const distance = Math.max(Math.abs(x - origin.x) / width, Math.abs(y - origin.y) / height);
+      ratio = Math.max(ratio, (camera.ratio * distance) / 0.41);
     }
+    camera.animate({ x: center.x, y: center.y, ratio }, { duration: 450 });
     renderer.refresh();
-  }, [selectedNodeId]);
-
-  // Sync camera when impactTargetId changes
-  React.useEffect(() => {
-    const renderer = sigmaRef.current;
-    if (!renderer || !impactTargetId) return;
-
-    const nodePosition = renderer.getNodeDisplayData(impactTargetId);
-    if (nodePosition) {
-      renderer
-        .getCamera()
-        .animate({ x: nodePosition.x, y: nodePosition.y, ratio: 0.22 }, { duration: 450 });
-    }
-    renderer.refresh();
-  }, [impactTargetId]);
+  }, [selectedNodeId, impactTargetId, impactedNodes]);
 
   // Reducer settings only take effect on a refresh. Hover and click handlers
   // call refresh() themselves, but filter, impact, and color mode changes arrive from React UI,

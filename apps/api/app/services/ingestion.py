@@ -14,11 +14,17 @@ from app.core.limits import ANALYSIS_TIMEOUT_SECONDS
 from app.db.models import Analysis, Edge, File, Repo, Symbol
 from app.services.analysis_progress import build_progress_event, publish_analysis_progress
 from app.services.graph.builder import DependencyGraph, GraphFile, build_dependency_graph
+from app.services.graph.project_config import Aliases, ProjectConfig
 from app.services.parsing.javascript import parse_javascript
 from app.services.parsing.python import parse_python
 from app.services.repository_blobs import RepositoryBlobError, read_repository_blobs
 from app.services.repository_clone import RepositoryCloneError, clone_repository
-from app.services.repository_scan import RepositoryScanError, ScannedFile, scan_repository
+from app.services.repository_scan import (
+    ProjectFiles,
+    RepositoryScanError,
+    ScannedFile,
+    scan_repository,
+)
 
 PARSE_BATCH_FILES = 16
 EDGE_BATCH_SIZE = 1_000
@@ -238,6 +244,19 @@ async def _set_running_stage(
     return True
 
 
+async def _read_config(directory: Path, projects: ProjectFiles) -> ProjectConfig:
+    config = ProjectConfig(python_roots=projects.python_roots)
+    if projects.configs:
+        async with aclosing(read_repository_blobs(directory, projects.configs)) as blobs:
+            async for file, source in blobs:
+                folder, _, name = file.path.rpartition("/")
+                if name == "tsconfig.json" or folder not in config.aliases:
+                    config.aliases[folder] = await asyncio.to_thread(
+                        Aliases.parse, file.path, source
+                    )
+    return config
+
+
 async def _analyze_snapshot(
     sessions: async_sessionmaker[AsyncSession], redis: Redis, analysis_id: UUID
 ) -> bool:
@@ -257,7 +276,9 @@ async def _analyze_snapshot(
     async with clone_repository(repo_url, commit_sha) as directory:
         if not await _set_running_stage(sessions, redis, analysis_id, "scanning"):
             return False
-        files = await scan_repository(directory)
+        projects = ProjectFiles()
+        files = await scan_repository(directory, projects=projects)
+        config = await _read_config(directory, projects)
         if not await _set_running_stage(sessions, redis, analysis_id, "parsing"):
             return False
         parsed = await _parse_snapshot(sessions, analysis_id, directory, files)
@@ -266,7 +287,7 @@ async def _analyze_snapshot(
 
     file_ids, graph_files = parsed
     await publish_analysis_progress(redis, build_progress_event(analysis_id, "running", "linking"))
-    graph = await asyncio.to_thread(build_dependency_graph, graph_files)
+    graph = await asyncio.to_thread(build_dependency_graph, graph_files, config)
     return await _complete_analysis(sessions, analysis_id, file_ids, graph)
 
 

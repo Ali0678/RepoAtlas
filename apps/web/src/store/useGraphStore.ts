@@ -63,6 +63,8 @@ export const useGraphStore = create<GraphState>()((set) => ({
     set({
       selectedNodeId: id,
       selectedNeighbors: new Set(neighbors),
+      impactTargetId: null,
+      impactedNodes: new Map(),
     }),
 
   setHoveredNodeId: (id, neighbors = []) =>
@@ -75,6 +77,8 @@ export const useGraphStore = create<GraphState>()((set) => ({
     set({
       selectedNodeId: null,
       selectedNeighbors: new Set<string>(),
+      impactTargetId: null,
+      impactedNodes: new Map(),
     }),
 
   resetHover: () =>

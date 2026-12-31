@@ -181,7 +181,7 @@ async def get_analysis_graph(
     session: Annotated[AsyncSession, Depends(analysis_session)],
 ) -> RepoGraph | Response:
     # Bump the version when a change affects the serialized graph representation.
-    tag = f'"graph-v1-{analysis.id}-{analysis.commit_sha}"'
+    tag = f'"graph-v2-{analysis.id}-{analysis.commit_sha}-{analysis.stats.get("total_edges", 0)}"'
     headers = {**AUTH_HEADERS, "Cache-Control": "private, no-cache", "ETag": f"W/{tag}"}
     requested_tags = {
         candidate.strip().removeprefix("W/")
