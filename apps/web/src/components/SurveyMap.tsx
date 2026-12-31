@@ -10,7 +10,7 @@ export function SurveyMap() {
   const lookup = new Map(nodes.map((node) => [node.id, node]));
   return (
     <figure className="atlas-map atlas-reveal">
-      <Link href="/explore" aria-label="Explore the example dependency map">
+      <Link href="/#field-notes" aria-label="Explore the repository collection">
         <svg
           viewBox="0 0 620 550"
           role="img"

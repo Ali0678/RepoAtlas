@@ -8,6 +8,7 @@ import {
   getCurrentUser,
   getFileDetail,
   getGraph,
+  getGallery,
   openAnalysisEvents,
   submitAnalysis,
 } from "@/lib/api";
@@ -56,10 +57,11 @@ function readProgress(data: string): ProgressUpdate | null {
   };
 }
 
-export function useSession() {
+export function useSession(enabled = true) {
   return useQuery({
     queryKey: ["session"],
     queryFn: ({ signal }) => getCurrentUser(signal),
+    enabled,
     staleTime: 30_000,
   });
 }
@@ -106,19 +108,28 @@ export function useAnalysis(id: string, enabled: boolean) {
   return { status, progress: terminal(status.data?.status) ? undefined : progress.data };
 }
 
-export function useGraph(id: string, enabled: boolean) {
+export function useGallery() {
   return useQuery({
-    queryKey: ["graph", id],
-    queryFn: ({ signal }) => getGraph(id, signal),
+    queryKey: ["gallery"],
+    queryFn: ({ signal }) => getGallery(signal),
+    staleTime: 30_000,
+    refetchInterval: (query) => (query.state.data?.length === 0 ? 30_000 : false),
+  });
+}
+
+export function useGraph(id: string, enabled: boolean, gallery = false) {
+  return useQuery({
+    queryKey: ["graph", id, gallery],
+    queryFn: ({ signal }) => getGraph(id, signal, gallery),
     enabled: enabled && Boolean(id),
     staleTime: 300_000,
   });
 }
 
-export function useFileDetail(id: string, fileId: string, enabled: boolean) {
+export function useFileDetail(id: string, fileId: string, enabled: boolean, gallery = false) {
   return useQuery({
-    queryKey: ["file", id, fileId],
-    queryFn: ({ signal }) => getFileDetail(id, fileId, signal),
+    queryKey: ["file", id, fileId, gallery],
+    queryFn: ({ signal }) => getFileDetail(id, fileId, signal, gallery),
     enabled: enabled && Boolean(id && fileId),
     staleTime: 300_000,
   });

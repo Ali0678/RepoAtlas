@@ -38,30 +38,46 @@ const GraphCanvas = dynamic(
   { ssr: false, loading: () => <GraphLoadingState /> }
 );
 
-function ExploreContent({ analysisId, repoUrl }: { analysisId: string; repoUrl: string }) {
+function ExploreContent({
+  analysisId,
+  repoUrl,
+  gallery,
+}: {
+  analysisId: string;
+  repoUrl: string;
+  gallery: boolean;
+}) {
   const router = useRouter();
-  const session = useSession();
+  const session = useSession(!gallery);
   const submit = useSubmitAnalysis();
   const [inputUrl, setInputUrl] = React.useState(repoUrl);
   const [inputError, setInputError] = React.useState<string | null>(null);
   const [showShortcuts, setShowShortcuts] = React.useState(false);
   const [canvasVersion, setCanvasVersion] = React.useState(0);
   const autoSubmitted = React.useRef(false);
-  const { status, progress } = useAnalysis(analysisId, Boolean(session.data));
-  const analysisStatus = progress?.status ?? status.data?.status;
-  const graphRequest = useGraph(analysisId, Boolean(session.data) && analysisStatus === "complete");
-  const graph = session.data && analysisStatus === "complete" ? graphRequest.data : undefined;
+  const { status, progress } = useAnalysis(analysisId, !gallery && Boolean(session.data));
+  const analysisStatus = gallery ? "complete" : (progress?.status ?? status.data?.status);
+  const graphRequest = useGraph(
+    analysisId,
+    gallery || (Boolean(session.data) && analysisStatus === "complete"),
+    gallery
+  );
+  const graph =
+    (gallery || session.data) && analysisStatus === "complete" ? graphRequest.data : undefined;
   const needsSignIn =
-    session.data === null ||
-    [submit.error, status.error, graphRequest.error].some(
-      (error) => error instanceof ApiError && error.status === 401
-    );
-  const isLoading =
-    session.isPending ||
-    submit.isPending ||
-    Boolean(
-      analysisId && (status.isPending || (analysisStatus === "complete" && graphRequest.isPending))
-    );
+    !gallery &&
+    (session.data === null ||
+      [submit.error, status.error, graphRequest.error].some(
+        (error) => error instanceof ApiError && error.status === 401
+      ));
+  const isLoading = gallery
+    ? graphRequest.isPending
+    : session.isPending ||
+      submit.isPending ||
+      Boolean(
+        analysisId &&
+        (status.isPending || (analysisStatus === "complete" && graphRequest.isPending))
+      );
 
   const { mutate } = submit;
   const startAnalysis = React.useCallback(
@@ -73,6 +89,10 @@ function ExploreContent({ analysisId, repoUrl }: { analysisId: string; repoUrl: 
       }
       setInputError(null);
       const cleanUrl = validation.data.cleanUrl;
+      if (gallery || !session.data) {
+        router.push(`/explore?${new URLSearchParams({ repo: cleanUrl })}`);
+        return;
+      }
       mutate(cleanUrl, {
         onSuccess: (analysis) => {
           const params = new URLSearchParams({ analysis: analysis.analysis_id, repo: cleanUrl });
@@ -80,7 +100,7 @@ function ExploreContent({ analysisId, repoUrl }: { analysisId: string; repoUrl: 
         },
       });
     },
-    [mutate, router]
+    [gallery, mutate, router, session.data]
   );
 
   React.useEffect(() => {
@@ -183,7 +203,7 @@ function ExploreContent({ analysisId, repoUrl }: { analysisId: string; repoUrl: 
     [graph, setSelectedNodeId]
   );
 
-  const detail = useFileDetail(analysisId, selectedNode?.id ?? "", Boolean(graph));
+  const detail = useFileDetail(analysisId, selectedNode?.id ?? "", Boolean(graph), gallery);
 
   const canvasContent = (() => {
     if (needsSignIn) {
@@ -196,7 +216,7 @@ function ExploreContent({ analysisId, repoUrl }: { analysisId: string; repoUrl: 
         </div>
       );
     }
-    if (session.isError) {
+    if (!gallery && session.isError) {
       return (
         <GraphErrorState message={session.error.message} onRetry={() => void session.refetch()} />
       );
@@ -313,7 +333,7 @@ function ExploreContent({ analysisId, repoUrl }: { analysisId: string; repoUrl: 
               className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (session.data && !needsSignIn) startAnalysis(inputUrl);
+                if (!needsSignIn) startAnalysis(inputUrl);
               }}
             >
               <div className="min-w-40 flex-1">
@@ -333,7 +353,12 @@ function ExploreContent({ analysisId, repoUrl }: { analysisId: string; repoUrl: 
                 type="submit"
                 variant="primary"
                 size="sm"
-                disabled={!session.data || needsSignIn || submit.isPending}
+                disabled={
+                  (!gallery && !session.data) ||
+                  needsSignIn ||
+                  submit.isPending ||
+                  (!gallery && session.isPending)
+                }
                 isLoading={submit.isPending}
               >
                 Analyze
@@ -423,11 +448,17 @@ function ExploreContent({ analysisId, repoUrl }: { analysisId: string; repoUrl: 
 
 function ExploreRoute() {
   const params = useSearchParams();
-  const analysisId = params.get("analysis") ?? "";
+  const galleryId = params.get("gallery") ?? "";
+  const analysisId = galleryId || params.get("analysis") || "";
   const repo = params.get("repo") ?? "";
   const repoUrl = /^[\w.-]+\/[\w.-]+$/.test(repo) ? `https://github.com/${repo}` : repo;
   return (
-    <ExploreContent key={`${analysisId}:${repoUrl}`} analysisId={analysisId} repoUrl={repoUrl} />
+    <ExploreContent
+      key={`${Boolean(galleryId)}:${analysisId}:${repoUrl}`}
+      analysisId={analysisId}
+      repoUrl={repoUrl}
+      gallery={Boolean(galleryId)}
+    />
   );
 }
 

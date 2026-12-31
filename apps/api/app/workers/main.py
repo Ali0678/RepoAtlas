@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.config import Settings
 from app.core.connections import connected_services
 from app.core.limits import ANALYSIS_TIMEOUT_SECONDS
+from app.services.gallery import seed_gallery
 from app.services.ingestion import RepositoryIngestionError, fail_ingestion, ingest_repository
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,8 @@ async def main() -> None:
 
     async with connected_services(settings) as (engine, redis_client):
         session_factory = async_sessionmaker(engine, expire_on_commit=False)
+        if settings.gallery_seed:
+            await seed_gallery(session_factory, redis_client)
         worker = Worker(
             functions=[analyze_repository],
             redis_pool=redis_client,

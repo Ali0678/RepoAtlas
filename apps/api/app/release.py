@@ -84,6 +84,7 @@ async def supervise() -> None:
 
 if __name__ == "__main__":
     origin = os.environ["RENDER_EXTERNAL_URL"]
+    os.environ.setdefault("GALLERY_SEED", "true")
     os.environ.update(
         DATABASE_URL=database_url(os.environ["DATABASE_URL"]),
         API_ORIGIN=origin,

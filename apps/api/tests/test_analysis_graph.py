@@ -237,3 +237,38 @@ async def test_oversized_graph_returns_a_clear_error(
         if limit in {"MAX_GRAPH_SYMBOLS", "MAX_GRAPH_TEXT_BYTES"}:
             detail = await client.get(f"{path}/files/{saved_graph.main}")
             assert detail.status_code == 409 and message in detail.json()["detail"]
+
+
+async def test_public_gallery_only_exposes_completed_curated_snapshots(
+    application: FastAPI, saved_graph: GraphFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services import gallery
+
+    async with application.state.session_factory() as session:
+        analysis = await session.get_one(Analysis, saved_graph.complete)
+        repo = await session.get_one(Repo, analysis.repo_id)
+    entry = gallery.GalleryRepository(
+        repo.owner, repo.name, analysis.commit_sha, "main", "Python", "Fixture"
+    )
+    pending = gallery.GalleryRepository(
+        repo.owner, repo.name, "b" * 40, "main", "Python", "Pending fixture"
+    )
+    monkeypatch.setattr(gallery, "GALLERY", (entry, pending))
+
+    base = f"/api/v1/gallery/{saved_graph.complete}"
+    async with client_for(application) as client:
+        collection = (await client.get("/api/v1/gallery")).raise_for_status().json()
+        assert [item["analysisId"] for item in collection] == [str(saved_graph.complete)]
+        graph = (await client.get(f"{base}/graph")).raise_for_status().json()
+        assert len(graph["edges"]) == 1
+        detail = await client.get(f"{base}/files/{saved_graph.main}")
+        assert detail.raise_for_status().json()["symbols"][0]["signature"] == "def load():"
+        assert (await client.get(f"{base}/files/{saved_graph.foreign}")).status_code == 404
+        for analysis_id in (saved_graph.pending, saved_graph.failed, saved_graph.legacy):
+            assert (await client.get(f"/api/v1/gallery/{analysis_id}/graph")).status_code == 404
+            assert (
+                await client.get(f"/api/v1/gallery/{analysis_id}/files/{saved_graph.main}")
+            ).status_code == 404
+        assert (
+            await client.get(f"/api/v1/analyses/{saved_graph.complete}/graph")
+        ).status_code == 401

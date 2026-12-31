@@ -17,7 +17,7 @@ import { useGraphStore } from "@/store/useGraphStore";
 const navigation = vi.hoisted(() => ({ search: "", replace: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(navigation.search),
-  useRouter: () => ({ replace: navigation.replace }),
+  useRouter: () => ({ replace: navigation.replace, push: navigation.replace }),
 }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
@@ -157,4 +157,18 @@ it("waits for completion and ignores progress from another analysis", async () =
   emit("analysis-1", "complete", "complete", "Analysis complete.");
   await screen.findByText("Graph ready");
   expect(source.close).toHaveBeenCalled();
+});
+
+it("opens a curated graph anonymously without polling or submitting an analysis", async () => {
+  navigation.search = "gallery=analysis-1";
+  vi.mocked(getCurrentUser).mockResolvedValue(null);
+  vi.mocked(getGraph).mockResolvedValue(graph);
+  renderWorkspace();
+  await screen.findByText("Graph ready");
+  expect(getGraph).toHaveBeenCalledWith("analysis-1", expect.anything(), true);
+  expect(getCurrentUser).not.toHaveBeenCalled();
+  expect(getAnalysis).not.toHaveBeenCalled();
+  expect(submitAnalysis).not.toHaveBeenCalled();
+  expect(openAnalysisEvents).not.toHaveBeenCalled();
+  expect(screen.queryByText("Sign in to explore repositories")).toBeNull();
 });

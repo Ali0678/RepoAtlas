@@ -123,3 +123,51 @@ test("the mobile sidebar, focus trap, and shortcuts fit the viewport", async ({ 
   await page.keyboard.press("Escape");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
+
+test("an anonymous visitor opens a gallery card and explores file details", async ({ page }) => {
+  const headers = {
+    "Access-Control-Allow-Origin": "http://127.0.0.1:3000",
+    "Access-Control-Allow-Credentials": "true",
+  };
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/me")) return route.fulfill({ status: 401, headers });
+    if (path === "/api/v1/gallery") {
+      return route.fulfill({
+        headers,
+        json: [
+          {
+            analysisId: analysis.analysis_id,
+            owner: "example",
+            name: "project",
+            commitSha: analysis.commit_sha,
+            language: "Python",
+            description: "A prepared repository map.",
+          },
+        ],
+      });
+    }
+    if (path === `/api/v1/gallery/${analysis.analysis_id}/graph`)
+      return route.fulfill({ headers, json: graph });
+    if (path === `/api/v1/gallery/${analysis.analysis_id}/files/helper`)
+      return route.fulfill({
+        headers,
+        json: {
+          ...helper,
+          sizeBytes: 120,
+          imports: [],
+          symbols: [{ ...symbol, signature: "def helper():" }],
+        },
+      });
+    return route.fulfill({ status: 403, headers });
+  });
+  await page.goto("/");
+  await page.getByRole("link", { name: /example\/project/ }).click();
+  await expect(page).toHaveURL(new RegExp(`gallery=${analysis.analysis_id}`));
+  await expect(page.locator("canvas").first()).toBeVisible();
+  await page.getByRole("textbox", { name: "Search files and symbols" }).fill("helpers.py");
+  await page.getByRole("button", { name: "src/helpers.py" }).click();
+  await expect(page.getByText("def helper():", { exact: true })).toBeVisible();
+  await page.getByTitle("Analyze blast radius / dependents").click();
+  await expect(page.getByText("Affected Files", { exact: true })).toBeVisible();
+});

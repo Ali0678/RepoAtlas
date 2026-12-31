@@ -9,6 +9,7 @@ export const oauthReturnKey = "repoatlas:oauth-return";
 
 export type AnalysisStatus = components["schemas"]["AnalysisStatusResponse"];
 export type FileDetail = components["schemas"]["FileDetail"];
+export type GalleryEntry = components["schemas"]["GalleryEntry"];
 export type CurrentUser = components["schemas"]["CurrentUser"];
 
 export class ApiError extends Error {
@@ -22,7 +23,7 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${apiOrigin}${path}`, { ...options, credentials: "include" });
+  const response = await fetch(`${apiOrigin}${path}`, { credentials: "include", ...options });
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);
     const detail = body && typeof body === "object" && "detail" in body ? body.detail : null;
@@ -58,12 +59,24 @@ export function getAnalysis(id: string, signal: AbortSignal) {
   return request<AnalysisStatus>(analysisPath(id), { signal });
 }
 
-export function getGraph(id: string, signal: AbortSignal) {
-  return request<components["schemas"]["RepoGraph"]>(`${analysisPath(id)}/graph`, { signal });
+export function getGallery(signal: AbortSignal) {
+  return request<GalleryEntry[]>("/api/v1/gallery", { signal, credentials: "omit" });
 }
 
-export function getFileDetail(id: string, fileId: string, signal: AbortSignal) {
-  return request<FileDetail>(`${analysisPath(id)}/files/${encodeURIComponent(fileId)}`, { signal });
+export function getGraph(id: string, signal: AbortSignal, gallery = false) {
+  const path = gallery ? `/api/v1/gallery/${encodeURIComponent(id)}` : analysisPath(id);
+  return request<components["schemas"]["RepoGraph"]>(`${path}/graph`, {
+    signal,
+    credentials: gallery ? "omit" : "include",
+  });
+}
+
+export function getFileDetail(id: string, fileId: string, signal: AbortSignal, gallery = false) {
+  const path = gallery ? `/api/v1/gallery/${encodeURIComponent(id)}` : analysisPath(id);
+  return request<FileDetail>(`${path}/files/${encodeURIComponent(fileId)}`, {
+    signal,
+    credentials: gallery ? "omit" : "include",
+  });
 }
 
 export function openAnalysisEvents(id: string) {

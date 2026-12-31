@@ -130,7 +130,7 @@ Release priority per ADR-030: start P4-S05 on free hosting, then P4-S06. Verify 
 - [x] **P4-S05 Deployment**
   Deploy web, api, worker, PostgreSQL, and Redis.
   DoD: public URL works end to end, secrets only in provider config.
-- [ ] **P4-S06 Gallery**
+- [~] **P4-S06 Gallery** (implementation verified locally)
   Pre-analyze 5 to 8 famous repositories, public no-login gallery.
   DoD: gallery loads instantly for anonymous users.
 - [ ] **P4-S07 README and demo**

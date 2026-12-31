@@ -15,6 +15,7 @@ class Settings(BaseSettings):
         frozen=True,
     )
 
+    gallery_seed: bool = False
     worker_concurrency: int = Field(default=2, ge=1, le=2)
     web_origin: AnyHttpUrl = AnyHttpUrl("http://localhost:3000")
     api_origin: AnyHttpUrl = AnyHttpUrl("http://localhost:8000")

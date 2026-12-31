@@ -85,3 +85,12 @@ class RepoGraph(GraphResponseModel):
     edges: list[GraphEdge]
     clusters: list[ClusterInfo]
     stats: RepoStats
+
+
+class GalleryEntry(GraphResponseModel):
+    analysis_id: UUID
+    owner: str
+    name: str
+    commit_sha: str
+    description: str
+    language: str

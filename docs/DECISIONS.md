@@ -248,3 +248,11 @@ Resolve absolute Python imports in the nearest project and its `src` directory f
 For JavaScript and TypeScript, use the nearest configuration's inline `paths` and `baseUrl`. Prefer TypeScript config in the same directory, exact matches before wildcards, then the longest prefix. Accept only files in the snapshot. Config inheritance, bundler plugins and runtime import hooks remain outside this static analysis.
 
 The graph ETag includes a format version, snapshot identity and edge count. When correcting a saved graph, compare the pinned inventory and original weighted edges first. Preserve analysis and file IDs. Bump the version for changes that can leave the count unchanged.
+
+## ADR-033: Public gallery of pinned snapshots
+
+**Status** Accepted
+
+Keep the gallery allowlist in source control with exact repository owner, name and commit SHA. Separate anonymous read-only endpoints from authenticated submissions and job progress. Publish only completed snapshots in the allowlist. Use the existing bounded graph and file-detail readers and leave analysis identity and ownership unchanged.
+
+The release worker schedules missing curated snapshots through the ordinary ARQ queue at startup. It uses the existing unique repository/commit constraints and analysis UUID job IDs. Completed snapshots are reused on restart. Local development opts in with `GALLERY_SEED=true`. No new service, migration or dependency is needed.

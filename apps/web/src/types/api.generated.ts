@@ -174,6 +174,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/gallery": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Gallery */
+    get: operations["list_gallery_api_v1_gallery_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/gallery/{analysis_id}/graph": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Gallery Graph */
+    get: operations["gallery_graph_api_v1_gallery__analysis_id__graph_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/gallery/{analysis_id}/files/{file_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Gallery File */
+    get: operations["gallery_file_api_v1_gallery__analysis_id__files__file_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -268,6 +319,24 @@ export interface components {
       endLine: number;
       /** Signature */
       signature: string | null;
+    };
+    /** GalleryEntry */
+    GalleryEntry: {
+      /**
+       * Analysisid
+       * Format: uuid
+       */
+      analysisId: string;
+      /** Owner */
+      owner: string;
+      /** Name */
+      name: string;
+      /** Commitsha */
+      commitSha: string;
+      /** Description */
+      description: string;
+      /** Language */
+      language: string;
     };
     /** GraphEdge */
     GraphEdge: {
@@ -669,6 +738,96 @@ export interface operations {
     };
   };
   get_analysis_file_api_v1_analyses__analysis_id__files__file_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        file_id: string;
+        analysis_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_gallery_api_v1_gallery_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GalleryEntry"][];
+        };
+      };
+    };
+  };
+  gallery_graph_api_v1_gallery__analysis_id__graph_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        analysis_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RepoGraph"];
+        };
+      };
+      /** @description Not Modified */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  gallery_file_api_v1_gallery__analysis_id__files__file_id__get: {
     parameters: {
       query?: never;
       header?: never;

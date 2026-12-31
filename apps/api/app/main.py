@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.v1.analyses import router as analyses_router
 from app.api.v1.auth import router as auth_router
+from app.api.v1.gallery import router as gallery_router
 from app.api.v1.health import router as health_router
 from app.core.config import Settings
 from app.core.connections import connected_services
@@ -41,5 +42,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health_router)
     app.include_router(auth_router)
     app.include_router(analyses_router)
+    app.include_router(gallery_router)
 
     return app

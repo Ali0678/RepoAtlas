@@ -147,6 +147,12 @@ Deployed `a289635` to [RepoAtlas](https://repoatlas-production-147429ef.up.railw
 
 The root Dockerfile built the static frontend and FastAPI/ARQ release. Under a 512 MB memory limit, the container applied migrations through 0004 on a disposable PostgreSQL database, started both processes and passed the two Chromium fixtures. The OAuth redirect was tested with dummy credentials. Ali signed in and submitted the FastAPI template in production, confirming the OAuth and live ingestion flow. Both corrected graphs were verified against production PostgreSQL. The public health and signed-out protected graph response passed again at the start of P4-S06. 144 API tests and 59 web unit tests passed. The Render Blueprint passed JSON schema validation.
 
+## P4-S06 gallery verification
+
+Six pinned repository snapshots completed locally using ARQ and ordinary ingestion. All six graphs were read successfully, and a second seed queued zero jobs. Public endpoints list only completed allowlisted snapshots. Anonymous graph and file detail access passed, including mismatched file and non-gallery ID rejection. The existing protected graph route still returned 401.
+
+Local checks passed (161 API tests, 64 web unit tests, three Chromium scenarios, lint, types and build). Production gallery verification is pending.
+
 ## Next step
 
 - P4-S06 adds a public gallery of pre-analyzed snapshots. P4-S03 (end-to-end tests) follows the gallery.

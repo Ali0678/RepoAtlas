@@ -5,41 +5,10 @@ import { useRouter } from "next/navigation";
 import { SurveyMap } from "@/components/SurveyMap";
 import { oauthReturnKey } from "@/lib/api";
 import { validateGitHubUrl } from "@/lib/validation";
-const repositories = [
-  [
-    "pallets",
-    "flask",
-    "PYTHON",
-    "Small surface. Deep foundations. Explore how a web framework fits together.",
-  ],
-  [
-    "expressjs",
-    "express",
-    "JAVASCRIPT",
-    "Follow a request through routing, middleware, and the machinery between.",
-  ],
-  [
-    "fastapi",
-    "fastapi",
-    "PYTHON",
-    "Trace the connections between endpoints, validation, and dependency injection.",
-  ],
-  [
-    "facebook",
-    "react",
-    "JAVASCRIPT",
-    "Find your bearings in a component-driven interface library.",
-  ],
-  ["encode", "httpx", "PYTHON", "From request to transport. An expedition into an HTTP client."],
-  [
-    "microsoft",
-    "typescript",
-    "TYPESCRIPT",
-    "A compiler is a landscape. Start with the paths between its modules.",
-  ],
-];
+import { useGallery } from "@/lib/analysisQueries";
 export default function LandingPage() {
   const router = useRouter();
+  const gallery = useGallery();
   const [url, setUrl] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   React.useEffect(() => {
@@ -147,17 +116,37 @@ export default function LandingPage() {
         <section id="field-notes" className="atlas-library">
           <div className="atlas-section-title">
             <div>
-              <div className="atlas-kicker">The collection / 001—006</div>
+              <div className="atlas-kicker">The collection</div>
               <h2>Start somewhere interesting.</h2>
             </div>
-            <p>Pick a public repository to build its dependency map.</p>
+            <p>Explore a prepared dependency map without signing in.</p>
           </div>
+          {gallery.isPending && <p role="status">Loading repository maps…</p>}
+          {gallery.isError && (
+            <div role="alert">
+              <p>The collection is temporarily unavailable.</p>
+              <button
+                type="button"
+                className="text-accent underline"
+                onClick={() => void gallery.refetch()}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+          {gallery.data?.length === 0 && (
+            <p role="status">The collection is being prepared. Check back shortly.</p>
+          )}
           <div className="atlas-repositories">
-            {repositories.map(([owner, name, language, description], index) => (
-              <Link key={name} href={`/explore?repo=${owner}/${name}`} className="atlas-repo">
+            {gallery.data?.map(({ analysisId, owner, name, language, description, commitSha }) => (
+              <Link
+                key={analysisId}
+                href={`/explore?gallery=${analysisId}&repo=${encodeURIComponent(`${owner}/${name}`)}`}
+                className="atlas-repo"
+              >
                 <div className="atlas-repo-top">
                   <span className="atlas-kicker">
-                    0{index + 1} / {language}
+                    {language} · {commitSha.slice(0, 7)}
                   </span>
                   <span className="atlas-arrow" aria-hidden="true">
                     ↗
