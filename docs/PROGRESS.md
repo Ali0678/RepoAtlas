@@ -157,7 +157,7 @@ Local checks passed (161 API tests, 64 web unit tests, three Chromium scenarios,
 
 The new full-stack Chromium suite uses a static release build and real local API, PostgreSQL, Redis, ARQ and Git ingestion. Two scenarios passed locally in 10.6 seconds. Anonymous gallery, file details and two-hop impact traversal work with worker-generated data. The signed-in flow verifies a real OAuth callback and session using simulated GitHub responses, a 202 submission, SSE queued/running and complete events, pinned commit ingestion, reload, idempotent 200 resubmission, logout and access control. The fixture's later branch commit is excluded.
 
-All 161 API tests, 64 web unit tests, and three existing browser tests passed. Lint, type checks, migrations and both web builds passed. Both browser suites are included in GitHub Actions. The remote CI result is separate from the local verification.
+All 161 API tests, 64 web unit tests, and three existing browser tests passed. Lint, type checks, migrations and both web builds passed. Both browser suites passed in GitHub Actions, along with the API job, for commit `2f8e092`. [CI run](https://github.com/Ali0678/RepoAtlas/actions/runs/52995160325).
 
 ## Next step
 
