@@ -113,7 +113,7 @@ P3-S01 through P3-S10 are out of scope for the current release. Proceed from Pha
 
 ## Phase 4: Polish and ship (about 2 weeks)
 
-Release priority per ADR-030: start P4-S05 on free hosting, then P4-S06. Verify login, submission, live progress, graph exploration and impact before release. P4-S03 and P4-S04 remain open. Resume the saved Phase 3 work after the graph release.
+Release priority per ADR-030: start P4-S05 on free hosting, then P4-S06. Verify login, submission, live progress, graph exploration and impact before release. P4-S04 remains open. Resume the saved Phase 3 work after the graph release.
 
 - [ ] **P4-S01 Incremental re-indexing (stretch, optional)**
   Re-process only changed files for a new SHA.
@@ -121,7 +121,7 @@ Release priority per ADR-030: start P4-S05 on free hosting, then P4-S06. Verify 
 - [ ] **P4-S02 History depth and churn (stretch, optional)**
   Bounded history fetch, churn per file, timeline data.
   DoD: churn mode works on real data.
-- [ ] **P4-S03 End-to-end tests**
+- [x] **P4-S03 End-to-end tests**
   Playwright flows: gallery view, submit repo, explore the graph, impact mode.
   DoD: E2E suite in CI.
 - [ ] **P4-S04 Load test**

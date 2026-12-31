@@ -57,3 +57,23 @@ git add apps/web scripts/record-demo.mjs docs
 git commit -m "feat(web): finish frontend states accessibility and smoke tests"
 git push
 ```
+
+## P4-S03 Full-stack browser tests
+
+The integration suite serves the static Next.js export through the same FastAPI release factory. It uses dedicated disposable PostgreSQL and Redis instances and real ARQ jobs. A local Git fixture replaces external GitHub repository transport, and fixed responses replace external GitHub metadata and OAuth token/profile requests. The browser tests verify the real OAuth callback, session, API requests, progress stream, graph rendering, search, file details and impact traversal.
+
+Run from the repository root with Docker, uv and pnpm installed and with browser dependencies available:
+
+```bash
+docker run --rm -d --name repoatlas-e2e-pg -p 127.0.0.1:55438:5432 \
+  -e POSTGRES_PASSWORD=repotest -e POSTGRES_DB=repoatlas_e2e pgvector/pgvector:pg18
+docker run --rm -d --name repoatlas-e2e-redis -p 127.0.0.1:56389:6379 redis:8-alpine
+cd apps/web
+pnpm exec playwright install chromium
+E2E_DATABASE_URL=postgresql+asyncpg://postgres:repotest@127.0.0.1:55438/repoatlas_e2e \
+E2E_REDIS_URL=redis://127.0.0.1:56389/0 \
+pnpm test:e2e:integration
+docker stop repoatlas-e2e-pg repoatlas-e2e-redis
+```
+
+The test server migrates the dedicated database and refuses to run against non-loopback services or a nonempty repository database or Redis instance. Start fresh containers for each run. The existing mocked browser suite remains available via `pnpm test:e2e`. Both run in the GitHub Actions web job.

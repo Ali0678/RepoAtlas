@@ -12,12 +12,12 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.core.config import Settings
 from app.main import create_app
 
 
-def release_app() -> FastAPI:
-    app = create_app()
-    web = Path("public")
+def release_app(web: Path = Path("public"), settings: Settings | None = None) -> FastAPI:
+    app = create_app(settings)
 
     @app.get("/explore", include_in_schema=False)
     async def explore() -> FileResponse:

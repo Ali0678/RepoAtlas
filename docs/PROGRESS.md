@@ -5,8 +5,8 @@ This file is the project's memory. Update it at Stage F of every step. Keep it a
 ## Current status
 
 - Phase: 4 (Polish and ship); Phases 1 and 2 complete, Phase 3 deferred
-- Current step: P4-S03 end-to-end tests
-- Last completed step: P4-S06
+- Current step: P4-S04 load testing
+- Last completed step: P4-S03
 - Last updated: 2026-12-31
 
 ## Environment facts
@@ -153,9 +153,15 @@ Six pinned repository snapshots completed locally using ARQ and ordinary ingesti
 
 Local checks passed (161 API tests, 64 web unit tests, three Chromium scenarios, lint, types and build). Deployed commit `04342d7` on Railway. All six production graphs and file details returned 200 without a session. Flask (83 files, 185 edges), Express (148, 159), FastAPI (1,261, 1,878), HTTPX (60, 122), Axios (299, 419), FastAPI template (152, 373). Individual warm graph HTTP requests took 500–1,120 ms during this smoke check. The protected analysis route returned 401 and an unknown gallery ID returned 404. In the live browser, the landing page displayed all six cards and Flask opened with search, real file details and impact analysis accessible anonymously.
 
+## P4-S03 end-to-end verification
+
+The new full-stack Chromium suite uses a static release build and real local API, PostgreSQL, Redis, ARQ and Git ingestion. Two scenarios passed locally in 10.6 seconds. Anonymous gallery, file details and two-hop impact traversal work with worker-generated data. The signed-in flow verifies a real OAuth callback and session using simulated GitHub responses, a 202 submission, SSE queued/running and complete events, pinned commit ingestion, reload, idempotent 200 resubmission, logout and access control. The fixture's later branch commit is excluded.
+
+All 161 API tests, 64 web unit tests, and three existing browser tests passed. Lint, type checks, migrations and both web builds passed. Both browser suites are included in GitHub Actions. The remote CI result is separate from the local verification.
+
 ## Next step
 
-- P4-S03 expands end-to-end verification, including real API integration and CI. Then P4-S04 measures performance.
+- P4-S04 measures graph and status endpoint latency and throughput. Use an isolated test environment to avoid consuming production trial resources.
 - P3-S01 was checkpointed at 7cae8ff with 165 passing API tests. Resume after release. Keep the local AI volume at migration 0005 separate from release testing at 0004.
 
 ## Known issues and tech debt

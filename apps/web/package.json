@@ -15,7 +15,8 @@
     "test:e2e": "playwright test",
     "test:demo": "node ../../scripts/record-demo.mjs",
     "check": "pnpm lint && pnpm type-check && pnpm test && pnpm build",
-    "audit:a11y": "pnpm dlx lighthouse http://localhost:3000/explore --only-categories=accessibility --chrome-flags=\"--headless --no-sandbox --enable-unsafe-swiftshader\" --output=json --output=html --output-path=../../docs/artifacts/lighthouse"
+    "audit:a11y": "pnpm dlx lighthouse http://localhost:3000/explore --only-categories=accessibility --chrome-flags=\"--headless --no-sandbox --enable-unsafe-swiftshader\" --output=json --output=html --output-path=../../docs/artifacts/lighthouse",
+    "test:e2e:integration": "REPOATLAS_EXPORT=1 NEXT_PUBLIC_API_ORIGIN='' pnpm build && playwright test --config playwright.integration.config.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.4",

@@ -256,3 +256,11 @@ The graph ETag includes a format version, snapshot identity and edge count. When
 Keep the gallery allowlist in source control with exact repository owner, name and commit SHA. Separate anonymous read-only endpoints from authenticated submissions and job progress. Publish only completed snapshots in the allowlist. Use the existing bounded graph and file-detail readers and leave analysis identity and ownership unchanged.
 
 The release worker schedules missing curated snapshots through the ordinary ARQ queue at startup. It uses the existing unique repository/commit constraints and analysis UUID job IDs. Completed snapshots are reused on restart. Local development opts in with `GALLERY_SEED=true`. No new service, migration or dependency is needed.
+
+## ADR-034: Deterministic browser integration tests
+
+**Status** Accepted
+
+Keep the existing mocked browser scenarios and add a full-stack Playwright suite for the static release build. Use the real FastAPI endpoints, PostgreSQL, Redis, ARQ worker, Tree-sitter and graph construction. The test-only launcher replaces external GitHub responses and routes the pinned Git fetch to a local fixture. The browser exercises the real login response, callback and session with fixture-only credentials. The fixture moves the branch after creating its pinned commit to catch incorrect HEAD handling.
+
+Use fresh loopback-only database and queue services in CI. The worker waits for SSE subscription before processing a submitted fixture so the test can assert actual progress and completion events, independent of fixture speed. No test launcher or external mocks are shipped in the production Docker image.
