@@ -139,6 +139,8 @@ The canvas uses brighter edges, stable initial positions and exact node repulsio
 
 Local checks passed with disposable PostgreSQL and Redis (160 API tests), 63 frontend tests, a production build and two Chromium scenarios. Ruff, strict mypy, Alembic check, ESLint and TypeScript passed. ARQ still warns about its Redis shutdown method.
 
+Railway is pinned to `abd973a`. Both existing production graphs were repaired in one transaction and matched the local replays by path, direction and weight. FastAPI `7578e89` has 373 edges and 130 connected files out of 152. Flask `49943b5` has 185 edges and 78 connected files out of 83. A separate local Chromium replay used the FastAPI graph with a simulated session and confirmed 23 dependents within two hops of `backend/app/core/config.py`.
+
 ## P4-S05 release verification
 
 Deployed `a289635` to [RepoAtlas](https://repoatlas-production-147429ef.up.railway.app) on Railway with private Redis and Neon PostgreSQL at migration 0004. Both services reported success. The API connected to PostgreSQL and Redis, and the worker registered `analyze_repository`. The homepage, explorer and health endpoint returned 200. A signed-out request to `/api/v1/me` returned 401 as expected. The homepage passed the Flask URL to the explorer, which prompted for sign-in. The login route redirected to GitHub.
